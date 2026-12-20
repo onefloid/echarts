@@ -22,7 +22,6 @@ import * as modelUtil from '../../util/model';
 import {
     ComponentOption,
     BoxLayoutOptionMixin,
-    Dictionary,
     ZRStyleProps,
     OptionId,
     CommonTooltipOption,
@@ -105,7 +104,10 @@ interface GraphicComponentBaseElementOption extends
 
     $action?: 'merge' | 'replace' | 'remove';
 
-    tooltip?: CommonTooltipOption<unknown>;
+    /**
+     * A string is used as the tooltip formatter.
+     */
+    tooltip?: string | CommonTooltipOption<unknown>;
 
     enterAnimation?: AnimationOption
     updateAnimation?: AnimationOption
@@ -131,13 +133,13 @@ export interface GraphicComponentGroupOption
     type?: 'group';
 
     /**
-     * width/height: (can only be pixel value, default 0)
-     * Is only used to specify container (group) size, if needed. And
-     * cannot be a percentage value (like '33%'). See the reason in the
-     * layout algorithm below.
+     * width/height: (pixel value or percentage like '50%', default 0)
+     * Is only used to specify container (group) size, if needed.
+     * A percentage is based on the size of the parent group, or of the
+     * chart for a root element (see `GraphicView#_relocate`).
      */
-    width?: number;
-    height?: number;
+    width?: number | string;
+    height?: number | string;
 
     // TODO: Can only set focus, blur on the root element.
     // children: Omit<GraphicComponentElementOption, 'focus' | 'blurScope'>[];
@@ -178,7 +180,8 @@ export type GraphicComponentElementOption =
 // type GraphicComponentElementOptionOnState =
 //     GraphicComponentDisplayableOptionOnState
 //     | GraphicComponentImageOptionOnState;
-type GraphicExtraElementInfo = Dictionary<unknown>;
+// Any user data, passed as is to the event params.
+type GraphicExtraElementInfo = unknown;
 export type ElementMap = zrUtil.HashMap<Element, string>;
 
 
