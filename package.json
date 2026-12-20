@@ -71,7 +71,9 @@
     "lint:nocache:list": "npm run lint:nocache -- --debug 2>&1 | grep \"filePath\"",
     "lint:fix": "npx eslint --fix \"src/**/*.ts\" \"ssr/client/src/**/*.ts\" \"extension-src/**/*.ts\"",
     "lint:dist": "echo 'It might take a while. Please wait ...' && npx jshint --config .jshintrc-dist dist/echarts.js",
-    "schema:build": "node build/schema/build-schema.js && node build/schema/build-schema.js --loose"
+    "schema:build": "node build/schema/build-schema.js && node build/schema/build-schema.js --loose",
+    "schema:capture": "node build/schema/capture-test-options.js",
+    "schema:validate": "node build/schema/validate-corpus.js && node build/schema/validate-corpus.js --schema tmp/schema/option.loose.schema.json"
   },
   "dependencies": {
     "tslib": "2.3.0",
