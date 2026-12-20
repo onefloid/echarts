@@ -1,0 +1,267 @@
+# Decisions
+
+Format: one entry per decision. *Status* is `accepted (prototype)` when the prototype is built on it,
+`proposed` when it is a recommendation for upstream that the prototype does not implement yet,
+and `open` when it needs input from maintainers (see also [open-questions.md](./open-questions.md)).
+
+---
+
+## ADR-0001 — The TypeScript types are the single source of truth
+
+Status: accepted (prototype)
+
+**Context.** Option knowledge lives in three places today: TS types (`src/**`, exported via
+`src/export/option.ts`), runtime defaults (`static defaultOption` in 57 models) and the
+documentation (separate repository `apache/echarts-doc`). A fourth hand-written description
+(a schema) would drift immediately.
+
+**Decision.** Generate the schema from the TS types. Never edit the schema by hand.
+Everything the schema cannot derive from types is either
+(a) post-processing driven by small, explicit tables in `build/schema/` (sub type defaults, non-JSON
+types), each of which is a candidate to move into the TS source as an annotation later, or
+(b) a fix of the TS types themselves (which also helps TS users).
+
+**Alternatives.**
+- Schema as source, generate TS types from it: cleanest model, but rewrites ~300 option
+  interfaces and changes the contributor workflow. Not realistic for this project.
+- Generate from `echarts-doc`: has descriptions and defaults, but types in the docs are prose
+  (`'string|Function'`), not precise enough, and live in another repository.
+
+**Consequence.** Schema quality is bounded by type quality. Every schema problem is either a
+generator/post-processing problem or a type problem. The prototype found several type problems
+(see findings), which is a benefit of its own.
+
+---
+
+## ADR-0002 — Generator: `ts-json-schema-generator` 2.x, pinned
+
+Status: accepted (prototype)
+
+**Decision.** Use `ts-json-schema-generator@2.10.0` (exact pin) through its programmatic API
+(`createProgram`, `createParser` with an augmentor, `createFormatter`, `SchemaGenerator`).
+
+**Reasons.**
+- Most widely used TS → JSON Schema generator; Vega-Lite generates its schema the same way.
+- Its parser chain can be extended: the prototype registers own parsers in front of the built-in
+  ones and wraps `createType` to record and survive unsupported constructs, instead of forking.
+- 2.x brings its own TypeScript (5.9/6.x) as a dependency. The repo's TypeScript (4.4.3) is untouched.
+  3.x depends on TypeScript 7 (the native port) and Node ≥ 22.17; not worth the risk for a prototype.
+
+**Alternatives.** `typescript-json-schema` (older, uses the type checker instead of the AST,
+less maintained); a custom generator on the TS type checker (full control, but a few thousand lines to
+maintain). Re-evaluate if the generator blocks progress: the post-processing layer is generator-agnostic.
+
+**Consequences / caveats found.**
+- The generator works on AST nodes; constructs like `keyof typeof someObject` (with methods or
+  conditional expressions in the object) fail → custom parser using the type checker.
+- Definitions are keyed by plain name; duplicate exported names across modules abort generation → naming hook (ADR-0007).
+- Generating with `additionalProperties: true` hits a generator bug (references to removed function
+  types) → the loose variant is derived from the strict one (ADR-0004).
+- Its source uses `node:` imports, which Jest 26 (repo version) can not load → unit tests run the
+  generator as a child process.
+
+---
+
+## ADR-0003 — The schema describes the JSON-serializable subset; functions and runtime objects are `never`
+
+Status: accepted (prototype)
+
+**Context.** Options contain callbacks (`formatter`, `renderItem`, …), DOM elements
+(`HTMLImageElement` in `backgroundColor.image`), class instances (`graphic.LinearGradient`,
+zrender `Element`s) and typed arrays. None of them exists in JSON.
+
+**Decision.**
+- Function types are mapped to `never` (`functions: 'hide'`): `string | Function` becomes `string`,
+  pure function properties disappear. Writing a function where JSON is expected is an error in a
+  JSON document anyway.
+- Interfaces/variables from TypeScript's default lib (DOM, typed arrays, …) and all classes are
+  mapped to `never` by `NonJsonTypeParser`; zrender's `SVGVNode` via an explicit deny list.
+- `Date` stays `string` with `format: date-time` (an annotation; validators are configured not to
+  assert formats because ECharts parses many date string formats).
+
+**Consequence.** Removing DOM types alone shrank the schema from 20 MB to 2.6 MB. Gradients are still
+valid as plain objects (`{type: 'linear', colorStops: …}`), which is the JSON way to write them.
+
+**Alternative considered.** `functions: 'comment'` keeps a `$comment` with the signature but accepts any
+value → hides errors. Rejected.
+
+---
+
+## ADR-0004 — Two variants: strict and loose
+
+Status: accepted (prototype); which one is "the" published schema is open (Q-01)
+
+**Decision.**
+- **strict**: every object is closed (`additionalProperties: false`), the root is closed even though
+  `ECUnitOption` has an index signature, unknown `type` values are errors. Detects typos. Only the
+  built-in components and series are allowed.
+- **loose**: no `additionalProperties: false` anywhere, open root, unknown `type` values allowed.
+  Checks only the values of known properties. Tolerates legacy syntax, extensions and type gaps.
+
+The loose variant is derived from the strict one by post-processing (not by a generator flag,
+see ADR-0002).
+
+**Reasons.** Editors and LLM tooling want strict (completion, typo detection). Pipelines that must not
+reject existing configurations want loose. The corpus shows the difference is large today
+(48 % vs 88 % valid), so offering only strict upstream would produce many complaints.
+
+**Closing the root.** `ECUnitOption` declares `[key: string]: ComponentOption | … | unknown` so that
+extensions can register components. As a schema this accepts any root key, i.e. `{ xAxix: {} }` is
+valid. The strict variant closes `EChartsOption` and validates `media[].option` (typed as the open
+`ECUnitOption`) like the root option.
+
+---
+
+## ADR-0005 — Precise errors: discriminated unions and `X | X[]` as `if/then`
+
+Status: accepted (prototype)
+
+**Context.** `series` is a union of 23 series types; axes, dataZoom, visualMap, legend are unions
+too. As `anyOf`, a validator reports errors from every branch (an invalid pie series produced 23
+error lists). Almost every component accepts `X | X[]`, which adds "must be array" noise.
+
+**Decision.** Post-process:
+1. A union whose branches all have a literal `type` becomes
+   `allOf: [{ if: type = 'a', then: A }, …, { if: no type, then: <default branch> }]`
+   plus `type: enum [...]` in strict mode. At most one branch may have an open `type: string`
+   (catch-all, e.g. graphic path elements).
+2. `anyOf: [X, {type: array, items: X}]` becomes `if: array, then: items X, else: X` (614 places).
+
+**Consequence.** Errors name exactly the wrong property of the series/component the user meant
+(see unit test "reports errors of the matching series type only"). The schema gets ~5 % larger.
+
+**Upstream alternative (proposed).** The generator supports `@discriminator type` JSDoc on unions
+(`discriminatorType: 'json-schema'`). Putting that tag on `SeriesOption` & co. would move
+part of this into the source; the `X | X[]` rewrite and the default branch would remain post-processing.
+
+---
+
+## ADR-0006 — Missing `type`: mirror the runtime sub type defaults
+
+Status: accepted (prototype)
+
+**Context.** ECharts picks a sub type when `type` is omitted (`registerSubTypeDefaulter`):
+axes → `'category'` if `data` is set, else `'value'`; dataZoom → `'slider'`; legend → `'plain'`;
+visualMap → `'piecewise'` if `categories`, or `pieces`/`splitNumber > 0` without `calculable`,
+else `'continuous'`; timeline → `'slider'`.
+
+**Decision.** `build/schema/subTypeDefaults.js` encodes these rules as JSON Schema conditions,
+keyed by definition name. The build reports rules that did not match any union (`unusedSubTypeDefaults`),
+so renames do not silently disable them.
+
+**Upstream proposal.** Keep the table, but cover it with a unit test that runs the real
+defaulters against sample options and compares with the schema decision. Longer term an annotation
+next to the TS union (e.g. `@defaultSubType`) is possible, but a condition like visualMap's does
+not fit in a tag.
+
+---
+
+## ADR-0007 — Definition names: public names win, stable names for anonymous types
+
+Status: accepted (prototype)
+
+**Decision.**
+- Exported names that exist in more than one module (24 series option names, `SeriesOption`,
+  `NullUndefined`) keep the plain name when declared in `src/export/*` (public API) and are qualified
+  with their module path otherwise (`echarts.chart.line.LineSeries.LineSeriesOption`). The collision
+  set is computed up front, so names do not depend on traversal order.
+- Generic instantiations with anonymous arguments get names from source positions
+  (`SeriesOption<interface-900504941-1738-…>`) that change with every edit. They are renamed to
+  `<ReadablePart>__<content hash>`.
+
+**Reason.** Definition names are visible to users (`$ref`s in editor tooltips, error messages) and
+should be stable between releases so that diffs of the schema are reviewable.
+
+---
+
+## ADR-0008 — JSON Schema draft-07
+
+Status: accepted (prototype)
+
+**Reason.** Default output of the generator; best tool support (VS Code JSON language service, Ajv,
+SchemaStore, most LLM structured output implementations accept draft-07 subsets). `if/then/else`
+(ADR-0005) needs draft-07 or later. Moving to 2020-12 later is a post-processing change.
+
+---
+
+## ADR-0009 — Measure against a real-world corpus, not only hand-written fixtures
+
+Status: accepted (prototype)
+
+**Decision.** `capture-test-options.js` opens every `test/*.html` case in headless Chromium,
+instruments `dist/echarts.js` (served through a Playwright route; the file on disk is not touched) and
+records every `setOption` argument. Values JSON can not hold are normalized (functions dropped,
+typed arrays → arrays, `Date` → ISO string, non-finite numbers → `null`, long arrays truncated to 200
+items) and counted. The same option is also recorded after ECharts' preprocessors
+(backward compatibility) ran.
+
+`validate-corpus.js` groups errors by normalized path (`/series[bar]/itemStyle additionalProperties: normal`),
+classifies known legacy property names, and reports per option and per test case.
+
+**Reasons.** Hand-written fixtures only test what the author thought of. The test suite contains 607
+cases written over 10+ years with every option variant the maintainers cared about — including legacy
+syntax and deliberately odd inputs — which is exactly where false positives hide.
+
+**Caveat.** The corpus is biased towards edge cases and old syntax; a corpus of the official examples
+(`apache/echarts-examples`) should be added upstream (it is not reachable from this prototype environment).
+
+---
+
+## ADR-0010 — Legacy syntax is not part of the strict schema
+
+Status: accepted (prototype); open for discussion upstream (Q-03)
+
+**Context.** ECharts still accepts syntax from versions 2–4 (`itemStyle.normal`, `label.textStyle`,
+`grid.x/y/x2/y2`, `barBorderRadius`, …) through `src/preprocessor/backwardCompat.ts`,
+`src/preprocessor/helper/compatStyle.ts` and layout code. The TS types do not contain it.
+
+**Decision.** Follow the types (ADR-0001): legacy syntax is an error in strict, accepted in loose.
+The validator classifies it separately so that measurements are not distorted.
+
+**Upstream option.** Add `@deprecated` properties to the types for the most common legacy keys, so the
+schema can accept them with `deprecated: true` (editors show them struck through). This is a typing
+decision for maintainers, not a schema decision.
+
+---
+
+## ADR-0011 — Output location and distribution
+
+Status: accepted (prototype) / proposed (upstream)
+
+**Prototype.** Outputs go to `tmp/schema/` (already git-ignored). Nothing generated is committed.
+
+**Upstream proposal.** Generate during the release build (like `dist/`), ship in the npm package as
+`echarts/schema/option.schema.json` (+ `option.loose.schema.json`) with a matching `exports` entry,
+set `$id` to a versioned URL, and register the schema in SchemaStore. Do not commit the generated file
+to the repository; instead CI generates it on every PR and runs the corpus validation, so a type change
+that breaks the schema is visible in the PR.
+
+---
+
+## ADR-0012 — Fix types in the source where the schema reveals a gap
+
+Status: accepted (prototype)
+
+**Decision.** When the schema is wrong because the TS type is imprecise and the fix is obvious and
+compatible, fix the type (e.g. `type?: 'slider'` on `SliderDataZoomOption`, F-03). Otherwise record it
+in findings and leave it for a dedicated upstream PR with maintainer review.
+
+**Constraint.** Type fixes must keep `npm run checktype` and the dts tests green, and must not narrow a
+type in a way that breaks valid user code. Every type fix is a separate commit so it can become a
+separate PR.
+
+---
+
+## ADR-0013 — Fork strategy: prototype freely, keep commits PR-shaped
+
+Status: accepted
+
+**Decision.** The fork is not constrained by upstream PR granularity: it may contain tooling (corpus
+capture), experiments and documents that will never go upstream as-is. To keep the path to upstream
+cheap:
+- all schema code lives in `build/schema/` and `test/ut/spec/schema/`; the only edits to existing
+  files are `package.json`/lockfile (dependencies, scripts), the Jest config (one `testMatch` line)
+  and the type fixes in `src/`;
+- prototype files are marked `PROTOTYPE` in their header comment;
+- commits are split along the planned PRs (see [pr-plan.md](./pr-plan.md)), so a PR can be produced by
+  cherry-picking onto a branch from upstream `master` and cleaning up, instead of rewriting.

@@ -1,0 +1,109 @@
+# Plan: from the fork prototype to small upstream pull requests
+
+## Principles
+
+1. **Agree first, then code.** Upstream gets an RFC (GitHub discussion or dev@ mail) before the first
+   PR that adds tooling. The RFC is assembled from [README.md](./README.md), [decisions.md](./decisions.md)
+   and [findings.md](./findings.md). The specs folder itself stays in the fork.
+2. **Type fixes are independent of the schema.** They improve TS users' experience on their own, are easy
+   to review and can be merged before the RFC is settled. Start with them.
+3. **Every PR is useful on its own and green on its own** (`checktype`, `lint`, `test`, `test:dts`).
+   No PR leaves the repo in a "half schema" state that users can see.
+4. **Nothing is published until the schema is tested against a corpus in CI.**
+5. **Each PR follows the repo conventions**: PR template, git message
+   `<type>(<scope>): <subject>. close #<issue>`, ASF headers, no `dist/` changes.
+
+## Sequence
+
+```
+Track A: types (no dependency on the schema, can start immediately)
+  A1  types(dataZoom/visualMap/legend/timeline): narrow `type` literals         [done in fork: F-03]
+  A2  types(toolbox/matrix): accept runtime values ('tiled', string children)    [F-07, F-08]
+  A3  types(visualMap): replace `any` in visual channels                          [F-06]
+  A4  types(graphic): literal union for path element types                        [F-04]
+  A5  types: mark internal option properties `@internal`                          [F-11]
+  A6  types(media): type `MediaUnit.option` as option, not ECUnitOption          [F-02]
+
+Track B: schema tooling (needs RFC agreement)
+  B0  RFC: scope, variants, distribution, null/legacy policy
+  B1  build(schema): generate option JSON Schema (generator + parsers + post-processing),
+      `npm run build:schema`, unit tests                                          [depends on B0]
+  B2  test(schema): corpus validation in CI (examples corpus + optional test-case corpus)
+                                                                                  [depends on B1]
+  B3  build(release): ship schema in npm package + `exports` + versioned $id     [depends on B2]
+  B4  docs: README / website section "Using the JSON Schema"; SchemaStore entry   [depends on B3]
+
+Track C: quality (after B1, in any order, each small)
+  C1  types: `@discriminator type` JSDoc on unions (moves part of ADR-0005 into source)
+  C2  test(schema): unit test that runs the real sub type defaulters against the schema rules (ADR-0006)
+  C3  types: `@deprecated` legacy properties, if maintainers decide so (Q-03)
+  C4  descriptions: import from echarts-doc or extend JSDoc (Q-05)
+```
+
+## PR details
+
+### A1 — narrow `type` literals of component options
+
+- Files: `src/component/dataZoom/{SliderZoomModel,InsideZoomModel}.ts`,
+  `src/component/visualMap/{ContinuousModel,PiecewiseModel}.ts`,
+  `src/component/legend/{LegendModel,ScrollableLegendModel}.ts`, `src/component/timeline/TimelineModel.ts`.
+- Message: `fix(types): narrow the type of dataZoom, visualMap, legend and timeline options.`
+- Risk: user code that assigns a non-literal `string` to `type` stops compiling
+  (`const t: string = 'slider'; option.dataZoom = { type: t }`). Mention in the PR; the same already holds
+  for series types, so it is consistent.
+- Checks: `npm run checktype`, `npm run test:dts`, add a dts test (`test/types/`) that `{type: 'slider'}`
+  is accepted and `{type: 'foo'}` is rejected for `DataZoomComponentOption`.
+- Size: ~30 lines. Fork commit: `fix(types): narrow type literals …`.
+
+### A2–A6
+
+One PR each, same pattern: type change + dts test, ≤ 100 lines. A5 needs a maintainer decision on whether
+internal properties may move; if not, the schema post-processing can drop them instead.
+
+### B0 — RFC
+
+Content: problem, scope (JSON subset), strict/loose, generator choice and its caveats, numbers from
+findings, distribution proposal, open questions. Ask explicitly for decisions on Q-01 … Q-05.
+
+### B1 — schema generation
+
+- Files: `build/schema/{build-schema,parsers,postProcess,subTypeDefaults}.js`,
+  `package.json` (`devDependencies`: `ts-json-schema-generator`, `ajv`; script `build:schema`),
+  `test/ut/spec/schema/optionSchema.test.ts`, `test/ut/jest.config.cjs` (one `testMatch` line).
+- Not included: corpus capture (B2), anything in `src/`.
+- Cleanup compared to the fork: drop the `PROTOTYPE` markers, script name per maintainers' convention,
+  output directory decided in B0 (proposal: `tmp/schema` for dev, `schema/` in the package at release).
+- Size: ~850 lines of build code + ~180 lines of tests (fork state). If maintainers prefer, split into
+  B1a (generation + naming + non-JSON parser, loose only) and B1b (strict: discriminators, defaults, closed root).
+
+### B2 — corpus validation in CI
+
+- Proposal: validate the official examples (`apache/echarts-examples`, JSON-able options) with the loose
+  schema as a **required** check (target: 100 % after fixing findings), strict as a **report-only** job that
+  posts the delta of error groups.
+- `capture-test-options.js` from the fork can be offered as an optional dev tool (it needs Playwright and a
+  built `dist/`), but is not required for CI.
+
+### B3 — distribution
+
+- `npm run release` runs `build:schema`; `package.json` gets
+  `"./schema/*": "./schema/*"` in `exports` and `schema/` in `files` (if used).
+- `$id`: `https://echarts.apache.org/schema/<version>/option.schema.json` (needs the website to host it, or
+  use the unpkg/jsdelivr URL).
+- Excluded from the repo like `dist/` (AGENTS.md: no generated files in non-release PRs).
+
+## How the fork relates to the PRs
+
+The fork keeps moving faster than upstream (ADR-0013):
+
+| Fork commit | Becomes |
+| --- | --- |
+| `fix(types): narrow type literals …` | A1 as-is |
+| `build(schema): add prototype …` | B1 (after cleanup), possibly split B1a/B1b |
+| `test(schema): unit tests …` | part of B1 |
+| `build(schema): corpus capture and validation …` | basis for B2 (validation part), capture stays a dev tool |
+| `docs(schema): specs …` | input for the RFC (B0), not upstreamed as files |
+
+Procedure per PR: create a branch from `upstream/master`, `git cherry-pick` the fork commit(s), remove
+prototype-only parts, run the repo checks, open the PR with the template. Findings that come up in review
+go back into [findings.md](./findings.md) in the fork.
