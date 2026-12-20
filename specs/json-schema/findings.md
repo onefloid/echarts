@@ -7,15 +7,16 @@ All numbers can be reproduced with the commands in [README.md](./README.md).
 
 | Metric | Value |
 | --- | --- |
-| Generation time (strict, incl. post-processing) | ~1.5 s |
-| Definitions | 295 |
-| Size strict | 3.1 MB pretty, 1.5 MB minified, **216 KB gzipped** |
-| Property occurrences | 18,607, of which 3,425 (18 %) have a `description` (from JSDoc), 38 `deprecated`, 100 `default` |
+| Generation time (strict, incl. post-processing) | ~1.6 s |
+| Definitions | 297 |
+| Size strict | 3.6 MB pretty, 1.7 MB minified, **244 KB gzipped** (gzip of the pretty file) |
+| Size loose (incl. `null`, ADR-0014) | 5.6 MB pretty, 2.0 MB minified, 359 KB gzipped |
+| Property occurrences (before §9) | 18,607, of which 3,425 (18 %) have a `description` (from JSDoc), 38 `deprecated`, 100 `default` |
 | Discriminated unions (ADR-0005) | 13 (6 axes, series, dataZoom, visualMap, legend, pattern, graphic elements, timeline) |
-| `X \| X[]` rewritten (ADR-0005) | 614 |
+| `X \| X[]` rewritten (ADR-0005) | 704 |
 | Definitions renamed for collisions (ADR-0007) | 48 qualified, 6 anonymous instantiations renamed to content hashes |
 | Fallbacks (TS constructs the generator could not translate → `{}`) | **2**, both `keyof T & string` in `src/animation/customGraphicTransition.ts:56` |
-| Remaining accept-anything schemas (`{}`) | 139 (mostly `any` in visualMap visual channels, see F-06) |
+| Remaining accept-anything schemas (`{}`) | 141 (mostly `any` in visualMap visual channels, see F-06) |
 
 Iterations that led there (each one is a decision in [decisions.md](./decisions.md)):
 
@@ -26,10 +27,11 @@ Iterations that led there (each one is a decision in [decisions.md](./decisions.
 | + collision naming | **20 MB**, 166 fallbacks (155 in zrender `easing.ts`: `keyof typeof easingFuncs`) |
 | + non-JSON types → `never`, `keyof typeof` parser | 2.6 MB, 2 fallbacks; `ImageLike` alone was 1.6 MB (DOM interfaces) |
 | + discriminators, `X \| X[]`, closed root | 3.1 MB pretty / 1.5 MB minified, precise errors |
+| + class `Pick`, cyclic `Omit`, missing indexed keys, `ArrayLike` (ADR-0015, §9) | 3.6 MB pretty / 1.7 MB minified; properties that were silently dropped are back |
 
 Runtime-only types removed (ADR-0003): `HTMLImageElement`, `HTMLCanvasElement`, `HTMLVideoElement`,
 `HTMLElement` (lib); classes `Element`, `Displayable`, `Path`, `ZRText`, `Transformable`, `MatrixDim`, …;
-`SVGVNode` (deny list).
+`SVGVNode` (deny list). Properties picked from classes with `Pick<…>` are kept (ADR-0015).
 
 ## 2. Corpus
 
@@ -49,17 +51,20 @@ Corpus validated in 2–4 s (Ajv 8, schema compile ~2 s).
 
 | Schema | Corpus | Valid options | Valid ignoring legacy syntax | Test cases fully valid |
 | --- | --- | --- | --- | --- |
-| loose | as passed to `setOption` | **87.5 %** | 87.5 % | 427 / 593 |
-| loose | after preprocessors | 87.3 % | 87.3 % | 425 / 593 |
-| strict | as passed to `setOption` | 48.2 % | **68.0 %** | 211 / 593 (+128 legacy only) |
-| strict | after preprocessors | 51.1 % | 65.9 % | 238 / 593 (+78 legacy only) |
+| loose | as passed to `setOption` | **93.8 %** | 93.8 % | 497 / 593 |
+| loose | after preprocessors | 94.1 % | 94.1 % | 502 / 593 |
+| strict | as passed to `setOption` | 53.6 % | **74.0 %** | 224 / 593 (+140 legacy only) |
+| strict | after preprocessors | 56.5 % | 71.7 % | 252 / 593 (+85 legacy only) |
+
+Current state after §9. Before (first prototype): loose 87.5 % / 87.3 %, strict 48.2 % (68.0 %) /
+51.1 % (65.9 %).
 
 Reading the table:
 
-- **Loose is usable now.** The remaining 12.5 % are dominated by genuine problems in the test options
-  (§4), `null` values (Q-02) and a few type gaps (§5).
-- **Strict is held back by legacy syntax and by type gaps, not by the generator.** 488 options fail only
-  because of legacy property names (ADR-0010).
+- **Loose is usable now.** The remaining 6.2 % are genuine problems in the test options (§4) and
+  `magicType: 'tiled'` (17 cases, F-08).
+- **Strict is held back by legacy syntax, not by the generator.** 504 options fail only because of legacy
+  property names (ADR-0010).
 - **Running ECharts' own preprocessors does not remove legacy syntax.** Only +2.9 points: much of the
   compatibility handling happens outside the preprocessors (e.g. `grid.x/y/x2/y2` in layout code), and
   `compatStyle` flattens `itemStyle.normal.label` into `itemStyle.label`, which is still wrong. So a
@@ -93,9 +98,9 @@ Each of these is ignored at runtime without a warning. This is the value of the 
 | F-04 | Graphic path elements have `type?: string` (open set of shape names) | handled as catch-all branch; upstream: literal union of registered shapes |
 | F-05 | `GraphicComponentGroupOption.children` is required in TS but optional at runtime (merge by `id`); elements without `type` in merge updates fail (117 options in `graphicOption`) | open, see Q-04 (partial updates) |
 | F-06 | visualMap visual channels (`inRange.color`, `symbol`, `opacity`, …) are `any` → 139 accept-anything holes | upstream type fix candidate |
-| F-07 | `matrix.x.data[].children` accepts strings at runtime, typed as objects only | type fix candidate |
-| F-08 | `toolbox.feature.magicType.type` accepts `'tiled'` at runtime (`MagicType.ts` `TITLE_TYPES`), typed without it | type fix candidate |
-| F-09 | Explicit `null` for "use default" (e.g. `sort: null`, `hoverLayerThreshold: null`, `visualMap: null`) is common but rarely typed | policy question Q-02 |
+| F-07 | `matrix.x.data[].children` accepts strings at runtime, typed as objects only | **fixed in this fork** (`MatrixDimensionCellLooseOption[]`, runtime `traverseInitCells` accepts strings recursively) |
+| F-08 | `toolbox.feature.magicType.type: 'tiled'` is listed in `MagicType.ts` `TITLE_TYPES`, typed without it | **not a gap**: `getIcons()` drops types without an icon, so `'tiled'` has no effect; classified as "no effect at runtime" |
+| F-09 | Explicit `null` for "use default" (e.g. `sort: null`, `hoverLayerThreshold: null`, `visualMap: null`) is common but rarely typed | **loose accepts `null`** (ADR-0014); strict follows the types (Q-02) |
 | F-10 | `src/util/types.ts` and `src/export/option.ts` export different types under the same names (`SeriesOption`, `*SeriesOption`) | handled by naming (ADR-0007); harmless, but confusing |
 | F-11 | Internal properties are part of the public option types (`mainType`, `legacyViewCoordSysCenterBase`, `legacyMinMaxDontInverseAxis`) and therefore appear in the schema | upstream: mark `@internal` or move out of option types |
 | F-12 | `keyof T & string` (generic) in `customGraphicTransition.ts` can not be translated | 2 fallbacks; acceptable |
@@ -145,18 +150,20 @@ charts would otherwise dominate).
 
 | Schema | Corpus | Valid options | Valid ignoring legacy | Examples fully valid |
 | --- | --- | --- | --- | --- |
-| loose | as passed to `setOption` | **91.6 %** | 91.6 % | **339 / 373** |
-| loose | after preprocessors | 91.4 % | 91.4 % | 338 / 373 |
-| strict | as passed to `setOption` | 72.1 % | 77.8 % | 271 / 373 (+21 legacy only) |
-| strict | after preprocessors | 70.1 % | 73.8 % | 263 / 373 (+13 legacy only) |
+| loose | as passed to `setOption` | **96.8 %** | 96.8 % | **360 / 373** |
+| loose | after preprocessors | 96.5 % | 96.5 % | 359 / 373 |
+| strict | as passed to `setOption` | 77.8 % | 84.2 % | 285 / 373 (+24 legacy only) |
+| strict | after preprocessors | 75.6 % | 80.5 % | 276 / 373 (+18 legacy only) |
+
+Current state after §9. Before (first prototype): loose 91.6 % (339 / 373), strict 72.1 % (271 / 373).
 
 By source (examples fully valid):
 
 | | gallery (293) | doc snippets (80) |
 | --- | --- | --- |
-| loose | **93.5 %** | 81.3 % |
-| strict | 80.2 % | 45.0 % |
-| strict, ignoring legacy | 81.9 % | 65.0 % |
+| loose | **98.6 %** (was 93.5 %) | 88.8 % (was 81.3 %) |
+| strict | 84.3 % (was 80.2 %) | 47.5 % (was 45.0 %) |
+| strict, ignoring legacy | 87.0 % (was 81.9 %) | 67.5 % (was 65.0 %) |
 
 The doc snippets are older (ECharts 3/4 era syntax), the gallery is maintained against the current version.
 
@@ -166,32 +173,34 @@ Each error group was reviewed by hand and assigned a cause; the result is encode
 `build/schema/classify-errors.js` so the numbers can be reproduced. An example can fail for more than one
 cause; "only" counts examples where this is the sole cause.
 
-Loose (34 failing examples):
+Loose (13 failing examples; first prototype: 34, of which 15 type gaps and 11 `null`):
 
 | Cause | Examples | only this cause |
 | --- | --- | --- |
-| Type gap (TS narrower than the runtime) | 15 | 14 |
-| `null` as value (Q-02) | 11 | 10 |
-| **Mistake in the example** (true positive) | 8 | 8 |
+| **Mistake in the example** (true positive, §8.4) | 8 | 8 |
+| `magicType: 'tiled'`, no effect at runtime (F-08) | 2 | 2 |
+| Number as text, works by coercion (F-18) | 2 | 2 |
 | Extension (bmap coordinate system, Q-06) | 1 | 1 |
 
-Strict (102 failing examples):
+Strict (88 failing examples; first prototype: 102):
 
 | Cause | Examples | only this cause |
 | --- | --- | --- |
-| Legacy syntax (ADR-0010) | 38 | 21 |
-| **Mistake in the example** (true positive) | 30 | 18 |
-| Type gap | 27 | 19 |
-| `null` as value | 13 | 7 |
-| Schema limitation: `graphic` as element or element list (F-22) | 8 | 3 |
-| User payload in data items (F-21) | 6 | 3 |
+| Legacy syntax (ADR-0010, incl. ECharts 4 text style in graphic elements) | 40 | 24 |
+| **Mistake in the example** (true positive) | 33 | 22 |
+| `null` as value (strict follows the types, ADR-0014) | 13 | 7 |
+| User payload in data items (F-21) | 6 | 4 |
 | Extension (bmap) | 5 | 5 |
+| Schema limitation: `graphic` as element or element list (F-22) | 4 | 2 |
+| `magicType: 'tiled'` (F-08) | 2 | 2 |
+| Number as text (F-18) | 2 | 1 |
 | Corpus artifact: image/canvas dropped from a pattern (ADR-0009 normalization) | 2 | 2 |
+| Type gap | 0 | 0 |
 
-**What this means for the loose schema:** every one of the 34 failures has an explanation. With `null`
-accepted (Q-02, recommendation (b)) and the type gaps F-07, F-08, F-13 … F-18 fixed, the loose schema would
-accept **364 of 373 examples (97.6 %)**; the remaining 9 are the 8 examples with real mistakes and one bmap
-example. There is no unexplained false positive.
+**What this means for the loose schema:** the projection of the first prototype (364 / 373) was exceeded
+because some "type gaps" turned out to be generator problems that also affected other examples (§9).
+Every remaining failure is a problem in the example itself or the bmap extension: there is no
+unexplained false positive. After fixing the examples (pr-plan D1) 372 / 373 would pass.
 
 ### 8.4 Mistakes in the examples (true positives)
 
@@ -219,17 +228,17 @@ These are candidates for a small fix PR in `apache/echarts-examples` (pr-plan, t
 
 ### 8.5 New type gaps found by the examples
 
-| Id | Finding | Evidence |
-| --- | --- | --- |
-| F-13 | `boundaryGap: false` on value/time axes: typed as `[min, max]` only, runtime accepts booleans (`parseBoundaryGapOption`, warns only for `true`) | `area-time-axis`, `scatter-map-brush` |
-| F-14 | Timeline data item `tooltip` typed `boolean`, objects (`{ formatter }`) are used | `mix-timeline-finance`, doc `mix-timeline-all` |
-| F-15 | `axisPointer.link` typed as array, a single object is normalized to an array by the preprocessor in `component/axisPointer/install.ts` | doc `candlestick-axisPointer` |
-| F-16 | Graph node `id` / `name` typed `string`, while `OptionId` / `OptionName` are `string \| number` everywhere else | `graph-webkit-dep`, `graph-life-expectancy` |
-| F-17 | `lines` data items as plain coordinate arrays `[[x1, y1], [x2, y2]]` work at runtime, typed as objects only | `lines-airline` |
-| F-18 | Numbers as text (`xAxis.name: 2017`, `title.text: 1800`) work, typed `string` | `pictorialBar-forest`, `scatter-life-expectancy-timeline` |
-| F-19 | Graphic element types are incomplete: `z` on group children, `id`/`left`/`right` on group children, `left`/`top` on text elements, `ignore`/`silent` on rect, `textAlign`/`textVerticalAlign` in text style, `scaleX`/`scaleY` in keyframes | 11 examples (8 gallery: `graphic-*`, `matrix-*`, `line-graphic`, `candlestick-touch`; 3 doc snippets) |
-| F-20 | `select` state options are not typed for every series (scatter) | `geo-svg-map`; needs a check whether runtime supports it |
-| F-07, F-08 | confirmed: `matrix.*.data[].children` as strings (3 examples), `magicType` `'tiled'` (2 doc snippets) | |
+| Id | Finding | Evidence | Status |
+| --- | --- | --- | --- |
+| F-13 | `boundaryGap: false` on value/time axes: typed as `[min, max]` only, runtime accepts booleans (`parseBoundaryGapOption`, warns only for `true`) | `area-time-axis`, `scatter-map-brush` | fixed: `boundaryGap?: … \| false` |
+| F-14 | Timeline data item `tooltip` typed `boolean`, objects (`{ formatter }`) are used | `mix-timeline-finance`, doc `mix-timeline-all` | fixed: `boolean \| CommonTooltipOption` (TooltipView cascades the item model) |
+| F-15 | `axisPointer.link` typed as array, a single object is normalized to an array by the preprocessor in `component/axisPointer/install.ts` | doc `candlestick-axisPointer` | fixed: `AxisPointerLink \| AxisPointerLink[]`; internal code reads the normalized array |
+| F-16 | Graph node `id` / `name` typed `string`, while `OptionId` / `OptionName` are `string \| number` everywhere else | `graph-webkit-dep`, `graph-life-expectancy` | fixed: `OptionId` / `OptionName` (`Graph.addNode` converts with `'' + id`) |
+| F-17 | `lines` data items as plain coordinate arrays `[[x1, y1], [x2, y2]]` work at runtime, typed as objects only | `lines-airline` | fixed: `(LinesDataItemOption \| LinesCoords)[]` |
+| F-18 | Numbers as text (`xAxis.name: 2017`, `title.text: 1800`) work, typed `string` | `pictorialBar-forest`, `scatter-life-expectancy-timeline` | **not changed**: `string \| number` spreads into internal code (axis builder, radar indicator names, tooltip `name`); zrender coerces text, so it works by accident. Fix the examples (D1) |
+| F-19 | Graphic element types are incomplete: `z` on group children, `id`/`left`/`right` on group children, `left`/`top` on text elements, `ignore`/`silent` on rect, `textAlign`/`textVerticalAlign` in text style, `scaleX`/`scaleY` in keyframes | 11 examples (8 gallery: `graphic-*`, `matrix-*`, `line-graphic`, `candlestick-touch`; 3 doc snippets) | **generator gap, not a type gap** (ADR-0015): `Pick<Element, …>` of a class and `Omit` in a reference cycle were dropped. `textAlign`/`textVerticalAlign` are ECharts 4 style (legacy, `styleCompat.ts`) |
+| F-20 | `select` state options are not typed for every series (scatter) | `geo-svg-map` | **generator gap** (ADR-0015): `StatesMixin['select']` without `select` became `never`; `select`/`blur` were missing on 18 series |
+| F-07, F-08 | confirmed: `matrix.*.data[].children` as strings (3 examples), `magicType` `'tiled'` (2 doc snippets) | | F-07 fixed, F-08 not a gap (see §5) |
 
 ### 8.6 New schema findings
 
@@ -237,3 +246,33 @@ These are candidates for a small fix PR in `apache/echarts-examples` (pr-plan, t
 | --- | --- | --- |
 | F-21 | Data items carry user payload that formatters read back (`treemap` `path`/`size`/`discretion`, `graph.categories[].keyword`/`base`). Strict rejects them. | Strict variant: keep data item objects open (`additionalProperties` allowed for `*DataItemOption`, node and category items), see Q-08 |
 | F-22 | `graphic` accepts a component option, an element or a list of elements (`GraphicComponentLooseOption`); the union has two open `type` branches and can not be discriminated, so errors are noisy | Type: separate the element form from the component form, or annotate; post-processing could treat "has `elements`" as the component branch |
+
+## 9. Null in loose, type fixes and generator fixes (before → after)
+
+Changes of this iteration:
+
+| Change | Where | Effect |
+| --- | --- | --- |
+| `null` accepted for every value in loose (ADR-0014) | `postProcess.js` | 20,472 value schemas made nullable |
+| Type fixes F-07, F-13 … F-17 | `src/` (6 option types, 2 internal call sites) | `checktype` green |
+| `Pick<Class, keys>` resolved (ADR-0015) | `ClassPickParser` | graphic elements: `x`, `y`, `rotation`, `scaleX/Y`, `originX/Y`, `skewX/Y`, `anchorX/Y`, `silent`, `ignore`, `draggable`, `z`, `zlevel`, `invisible`, `cursor` |
+| `Omit` resolved by the checker (ADR-0015) | `ResolvedOmitParser` | graphic text element and every `textContent`/`clipPath`: `id`, `left`/`top`/…, `children`, `$action`, … |
+| Missing indexed key → `{}` instead of `never` (ADR-0015) | `MissingIndexedKeyParser` | `select` and `blur` on 18 series (all but pie, map, graph, custom, chord) |
+| `ArrayLike<T>` → array (ADR-0003) | `ArrayLikeParser` | `dataset.source` in keyed column format, flat numeric `series.data` |
+| ECharts 4 text style keys classified as legacy | `validate-corpus.js` | `textAlign`, `textFill`, … in a `style` |
+
+The four parsers only add properties: a diff of the property sets of all 297 definitions before and after
+shows no removed property.
+
+| | before | after |
+| --- | --- | --- |
+| Examples, loose, fully valid | 339 / 373 | **360 / 373** |
+| Examples, strict, fully valid (+ legacy only) | 271 (+21) | 285 (+24) |
+| Examples, strict, failing because of a type gap | 27 | **0** |
+| Test cases, loose, valid options | 87.5 % | 93.8 % |
+| Test cases, strict, valid options (ignoring legacy) | 48.2 % (68.0 %) | 53.6 % (74.0 %) |
+| Schema size strict / loose, gzipped | 216 KB / 213 KB | 244 KB / 359 KB |
+
+Unit tests (`optionSchema.test.ts`): 25, among them one per fixed gap and one for `null` (accepted by loose,
+rejected by strict, other errors still reported next to a `null`).
+

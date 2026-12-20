@@ -76,6 +76,11 @@ zrender `Element`s) and typed arrays. None of them exists in JSON.
   JSON document anyway.
 - Interfaces/variables from TypeScript's default lib (DOM, typed arrays, …) and all classes are
   mapped to `never` by `NonJsonTypeParser`; zrender's `SVGVNode` via an explicit deny list.
+  Exception: `Pick<SomeClass, 'a' | 'b'>` picks plain data fields (graphic elements pick `x`, `y`,
+  `rotation`, `silent`, `z`, … from zrender `Element`/`Displayable`); `ClassPickParser` resolves the
+  keys with the type checker and parses each picked property from its declaration (ADR-0015).
+- `ArrayLike<T>` (typed arrays in `series.data`, `dataset.source` columns) becomes an array of `T`:
+  in JSON an array is the only array-like value.
 - `Date` stays `string` with `format: date-time` (an annotation; validators are configured not to
   assert formats because ECharts parses many date string formats).
 
@@ -102,7 +107,7 @@ The loose variant is derived from the strict one by post-processing (not by a ge
 see ADR-0002).
 
 **Reasons.** Editors and LLM tooling want strict (completion, typo detection). Pipelines that must not
-reject existing configurations want loose. The corpus shows the difference is large today
+reject existing configurations want loose. The loose variant also accepts `null` everywhere (ADR-0014). The corpus shows the difference is large today
 (48 % vs 88 % valid), so offering only strict upstream would produce many complaints.
 
 **Closing the root.** `ECUnitOption` declares `[key: string]: ComponentOption | … | unknown` so that
@@ -269,3 +274,62 @@ cheap:
 - prototype files are marked `PROTOTYPE` in their header comment;
 - commits are split along the planned PRs (see [pr-plan.md](./pr-plan.md)), so a PR can be produced by
   cherry-picking onto a branch from upstream `master` and cleaning up, instead of rewriting.
+
+---
+
+## ADR-0014 — The loose variant accepts `null` for every value
+
+Status: accepted (prototype); answers Q-02 for the loose variant
+
+**Context.** `null` is the most common way to say "not set, use the default" in real options
+(`sort: null`, `left: null`, `visualMap.text: [null, 'low']`, `dimensions: [null, …]`, `areaColor: null`).
+The runtime treats `null` like `undefined` almost everywhere (`retrieve`, `== null` checks, `defaults`),
+but the types rarely say so. It was the second largest cause of failing examples in the loose schema
+(11 of 34).
+
+**Decision.** In the loose variant every property value, array item and additional property value also
+accepts `null`, added in post-processing (`allowNullValues` in `postProcess.js`):
+- a schema with its own `type` (and no `$ref`/`anyOf`/`allOf`/`oneOf`/`if`/`not`) gets `'null'` added
+  to `type` (and to `enum`; a `const` becomes a two-value `enum`);
+- any other schema `S` becomes `{ if: { type: 'null' }, else: S }`, which keeps the precise errors of `S`
+  for non-null values (an `anyOf` would add one more error per branch);
+- `if` and `not` subschemas are not touched: they are conditions (discriminators), not values.
+
+The strict variant still rejects `null` where the type does not allow it: it is the contract, and the
+place to discuss individual `| null` type changes (Q-02 (c)).
+
+**Consequence.** Examples fully valid with loose: 339 → 360 of 373 together with the type fixes
+(findings §8). Size of the loose schema: 2.0 MB minified, 359 KB gzipped (strict: 1.7 MB / 244 KB). The
+wrapper form costs more than a shared definition would; acceptable for a prototype.
+
+**Alternative considered.** Allowing `null` only for optional properties: in the corpus `null` also
+appears in arrays (`dimensions`, `visualMap.text`, `value`), so this would not have helped much.
+
+---
+
+## ADR-0015 — Fix generator gaps with checker-based node parsers, not with type changes
+
+Status: accepted (prototype)
+
+**Context.** Several "type gaps" found by the examples turned out to be correct types that the
+generator translated wrongly. They silently drop properties, the worst kind of error for a strict schema:
+- `Partial<Pick<Element, TransformProp | 'silent' | …>>`: the class is `never` (ADR-0003), so all picked
+  properties disappeared (`x`, `y`, `rotation`, `scaleX`, `silent`, `ignore`, `draggable`, `z`, `zlevel`,
+  `invisible`, `cursor` on every graphic element).
+- `Omit<GraphicComponentDisplayableOption, …>` inside a reference cycle (base → `textContent` →
+  `Omit<TextOption>` → `Omit<DisplayableOption>` → base): the generator computes `Omit` from its own,
+  still unfinished parse result, so the text element lost `id`, `left`, `top`, `children`, `$action`, ….
+- `StatesMixin['select']` where the type argument has no `select`: TypeScript resolves it to `unknown`,
+  the generator to `never`, so `select` and `blur` disappeared from 18 series (`LineSeriesOption` lost
+  `select`, the others both).
+- `ArrayLike<T>` became `{ length: number }`, rejecting arrays (`dataset.source` in keyed column format).
+
+**Decision.** Fix each one with a small node parser in `build/schema/parsers.js` that asks the TypeScript
+checker for the resolved properties (`ClassPickParser`, `ResolvedOmitParser`, `MissingIndexedKeyParser`,
+`ArrayLikeParser`). `ResolvedOmitParser` falls back to the generator when a property's declaration refers
+to a type parameter (that needs the generator's generic context). Every change is checked with a diff of
+the property sets of all definitions: the four parsers only add properties, none is removed.
+
+**Consequence.** The type changes stay limited to real gaps between types and runtime (ADR-0012). The
+parsers are candidates for upstream contributions to ts-json-schema-generator (Q-07).
+

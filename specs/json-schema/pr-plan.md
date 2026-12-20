@@ -18,15 +18,19 @@
 ```
 Track A: types (no dependency on the schema, can start immediately)
   A1  types(dataZoom/visualMap/legend/timeline): narrow `type` literals         [done in fork: F-03]
-  A2  types(toolbox/matrix): accept runtime values ('tiled', string children)    [F-07, F-08]
+  A2  types(matrix): accept string children of header cells                     [done in fork: F-07]
+      ('tiled' in magicType is not added: it has no effect at runtime, F-08)
   A3  types(visualMap): replace `any` in visual channels                          [F-06]
   A4  types(graphic): literal union for path element types                        [F-04]
   A5  types: mark internal option properties `@internal`                          [F-11]
   A6  types(media): type `MediaUnit.option` as option, not ECUnitOption          [F-02]
   A7  types(axis/timeline/axisPointer/graph/lines): accept runtime values found in the examples
       (`boundaryGap: false`, timeline item `tooltip` object, single `link`, numeric node id/name,
-      coordinate-array lines data, numeric text)                                   [F-13 … F-18]
-  A8  types(graphic): complete element options (z, id/left on children, keyframe scale, …)  [F-19]
+      coordinate-array lines data)                                       [done in fork: F-13 … F-17]
+      Numeric text (F-18) is left out: widening `name`/`text` to `string | number` spreads into
+      internal code (axis builder, radar); the examples should use strings instead (D1).
+  (A8 dropped: the graphic gaps F-19 and the missing `select`/`blur` states F-20 are generator
+      problems, fixed in the schema tooling, see ADR-0015 and B1.)
 
 Track B: schema tooling (needs RFC agreement)
   B0  RFC: scope, variants, distribution, null/legacy policy
@@ -39,7 +43,8 @@ Track B: schema tooling (needs RFC agreement)
 
 Track D: examples (apache/echarts-examples, independent of everything else)
   D1  fix(examples): mistakes found by the schema (findings §8.4), e.g. `lineStyle.lineWidth`,
-      `decal.shape`, `roseType: 'angle'`, root-level series options
+      `decal.shape`, `roseType: 'angle'`, root-level series options; also `magicType` `'tiled'`
+      (no effect, F-08) and numbers as `xAxis.name` / `title.text` (F-18)
   D2  fix(examples): replace legacy syntax in the doc snippets (`itemStyle.normal`, …)
 
 Track C: quality (after B1, in any order, each small)
@@ -76,6 +81,8 @@ findings, distribution proposal, open questions. Ask explicitly for decisions on
 
 ### B1 — schema generation
 
+- Content: generation, the six node parsers (ADR-0003, ADR-0015), post-processing incl. `null` in the
+  loose variant (ADR-0014).
 - Files: `build/schema/{build-schema,parsers,postProcess,subTypeDefaults}.js`,
   `package.json` (`devDependencies`: `ts-json-schema-generator`, `ajv`; script `build:schema`),
   `test/ut/spec/schema/optionSchema.test.ts`, `test/ut/jest.config.cjs` (one `testMatch` line).
@@ -89,9 +96,10 @@ findings, distribution proposal, open questions. Ask explicitly for decisions on
 
 - Proposal: validate the official examples (`apache/echarts-examples`) with the loose schema as a
   **required** check, strict as a **report-only** job that posts the delta of error groups.
-- Measured baseline (findings §8): loose 339 / 373 examples. After A2, A7, D1 and a decision on `null`
-  (Q-02) the expectation is 372 / 373 (only the bmap example remains, Q-06), so the required check can
-  start with an explicit allow-list of the known failures and shrink it with every fix.
+- Measured in the fork (findings §8): loose 360 / 373 examples, after A2, A7, the generator fixes and
+  `null` in loose (ADR-0014); it was 339 / 373 before. The remaining 13 are 8 mistakes, 2 × `'tiled'`,
+  2 × numeric text (all D1) and 1 bmap example (Q-06). After D1 the expectation is 372 / 373, so the
+  required check can start with an explicit allow-list of the known failures and shrink it with every fix.
 - `capture-test-options.js` from the fork can be offered as an optional dev tool (it needs Playwright and a
   built `dist/`), but is not required for CI.
 
@@ -115,6 +123,12 @@ The fork keeps moving faster than upstream (ADR-0013):
 | `build(schema): corpus capture and validation …` | basis for B2 (validation part), capture stays a dev tool |
 | `docs(schema): specs …` | input for the RFC (B0), not upstreamed as files |
 | `build(schema): capture and validate the official examples …` | basis for B2 (examples check) and D1/D2 |
+| `fix(types): accept string children in matrix header cells.` | A2 as-is |
+| `fix(types): accept runtime values of axis, timeline, axisPointer, graph and lines options.` | A7 as-is |
+| `build(schema): resolve picks, omits, indexed access and ArrayLike with the type checker.` | part of B1 |
+| `build(schema): allow null in the loose schema.` | part of B1 |
+| `test(schema): …` | part of B1 (the type-fix cases can go with A2/A7 as dts tests) |
+| `build(schema): classify EC4 text style and magicType 'tiled' …` | B2 tooling |
 
 Procedure per PR: create a branch from `upstream/master`, `git cherry-pick` the fork commit(s), remove
 prototype-only parts, run the repo checks, open the PR with the template. Findings that come up in review

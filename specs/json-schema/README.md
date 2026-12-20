@@ -10,7 +10,7 @@ These specs are written in English so they can be reused for an upstream RFC
 
 | Document | Content |
 | --- | --- |
-| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0013), with alternatives and reasons |
+| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0015), with alternatives and reasons |
 | [findings.md](./findings.md) | What the prototype measured: schema stats, corpus validation results, type gaps found |
 | [pr-plan.md](./pr-plan.md) | How to bring this upstream in small, reviewable PRs, and how the fork relates to them |
 | [open-questions.md](./open-questions.md) | Questions to settle with the maintainers before or during the upstream work |
@@ -85,29 +85,33 @@ Outputs in `tmp/schema/`:
 | Path | Role |
 | --- | --- |
 | `build/schema/build-schema.js` | Runs `ts-json-schema-generator` on `EChartsOption` with ECharts specific parsers and a recording fallback |
-| `build/schema/parsers.js` | Custom node parsers: runtime-only types → `never`; `keyof typeof obj` via the type checker |
-| `build/schema/postProcess.js` | Header, stable names, discriminated unions, `X \| X[]`, closed root, strict/loose |
+| `build/schema/parsers.js` | Custom node parsers: runtime-only types → `never`; `keyof typeof obj`, `Pick` of classes, cyclic `Omit`, indexed access of missing keys and `ArrayLike` via the type checker (ADR-0015) |
+| `build/schema/postProcess.js` | Header, stable names, discriminated unions, `X \| X[]`, closed root, strict/loose, `null` in loose (ADR-0014) |
 | `build/schema/subTypeDefaults.js` | Which sub type ECharts uses when `type` is missing (mirrors `registerSubTypeDefaulter`) |
 | `build/schema/capture-test-options.js` | Builds the option corpus from `test/*.html` or, with `--examples`, from apache/echarts-examples with Playwright |
 | `build/schema/validate-corpus.js` | Validates a corpus, classifies legacy syntax, aggregates errors |
 | `build/schema/classify-errors.js` | Assigns each error group of a report a cause (rules from the manual review of the examples) |
 | `test/ut/spec/schema/optionSchema.test.ts` | Unit tests of the schema behavior |
 | `src/component/{dataZoom,visualMap,legend,timeline}/*Model.ts` | Type fix: narrow `type` to literals (see findings F-03) |
+| `src/coord/matrix/MatrixModel.ts`, `src/coord/axisCommonTypes.ts`, `src/component/timeline/TimelineModel.ts`, `src/component/axisPointer/*`, `src/chart/graph/GraphSeries.ts`, `src/chart/lines/LinesSeries.ts` | Type fixes from the examples (F-07, F-13 … F-17) |
 
 ## Result in one paragraph
 
-Generating the schema works: ~1.5 s, 295 definitions, 1.5 MB minified / 216 KB gzipped, only
+Generating the schema works: ~1.6 s, 297 definitions, strict 1.7 MB minified / 244 KB gzipped, only
 two TypeScript constructs needed a fallback.
 
 Against the **official examples** (apache/echarts-examples, 373 examples with options) the **loose**
-schema accepts 339 examples (91.6 % of the options; 93.5 % of the gallery examples). Every one of the 34
-failures was reviewed: 15 are type gaps, 11 are `null` values, 8 are real mistakes in the examples, 1 uses
-the bmap extension. With `null` accepted and the type gaps fixed, 97.6 % would pass and the rest are true
-positives — no unexplained false positive. The **strict** schema accepts 80.2 % of the gallery examples and
-found 30 examples with silently ignored mistakes (`lineStyle.lineWidth`, `decal.shape`, `roseType: 'angle'`, …).
+schema accepts 360 examples (96.8 % of the options; 98.6 % of the gallery examples). It was 339 before
+`null` was allowed in loose (ADR-0014) and the type gaps were fixed: five in the types (F-07, F-13 … F-17),
+and several that were really generator problems silently dropping properties, e.g. `select`/`blur` on 18
+series and most graphic element properties (ADR-0015). The 13 remaining failures are all explained: 8 real
+mistakes in the examples, 2 × `magicType: 'tiled'` (no effect at runtime), 2 × a number as axis name or
+title (works only by coercion) and 1 example using the bmap extension — no unexplained false positive. The
+**strict** schema accepts 84.3 % of the gallery examples and finds 33 examples with silently ignored
+mistakes (`lineStyle.lineWidth`, `decal.shape`, `roseType: 'angle'`, …); no type gap is left among its
+errors.
 
 Against the 2,473 options of the regression tests (`test/*.html`, many deliberately old or odd) loose
-accepts 87.5 %, strict 48.2 % (68.0 % ignoring legacy syntax).
+accepts 93.8 %, strict 53.6 % (74.0 % ignoring legacy syntax).
 
-The remaining gaps are mostly in the TypeScript types themselves, which a schema makes visible.
-Details: [findings.md](./findings.md), §8 for the examples.
+Details: [findings.md](./findings.md), §8 for the examples, §9 for the latest fixes.
