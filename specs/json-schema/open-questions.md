@@ -52,8 +52,8 @@ Recommendation: document composition; the generator setup can be reused by exten
 `ts-json-schema-generator` brings its own TypeScript (5.9/6.x) next to the repo's 4.4.3. Acceptable as a
 devDependency? It adds ~31 MB to `node_modules`. The alternative is a custom generator on the type checker
 (more control, more code to maintain).
-The prototype needs six small custom node parsers (ADR-0002, ADR-0015); four of them fix generator
-behavior that silently dropped properties. Contributing them to ts-json-schema-generator would shrink the
+The prototype needs six small custom node parsers (ADR-0002, ADR-0015); three of them work around generator
+issues that silently dropped properties (reproduced in [generator-issues.md](./generator-issues.md)). Contributing them to ts-json-schema-generator would shrink the
 ECharts-specific part.
 
 ## Q-08 — User payload in data items

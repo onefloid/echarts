@@ -312,11 +312,14 @@ appears in arrays (`dimensions`, `visualMap.text`, `value`), so this would not h
 
 Status: accepted (prototype)
 
-**Context.** Several "type gaps" found by the examples turned out to be correct types that the
-generator translated wrongly. They silently drop properties, the worst kind of error for a strict schema:
-- `Partial<Pick<Element, TransformProp | 'silent' | …>>`: the class is `never` (ADR-0003), so all picked
-  properties disappeared (`x`, `y`, `rotation`, `scaleX`, `silent`, `ignore`, `draggable`, `z`, `zlevel`,
-  `invisible`, `cursor` on every graphic element).
+**Context.** Several "type gaps" found by the examples turned out to be correct types that were
+translated wrongly. They silently drop properties, the worst kind of error for a strict schema. Three are
+generator issues, reproduced without ECharts code in [generator-issues.md](./generator-issues.md); one
+was a side effect of this prototype:
+- `Partial<Pick<Element, TransformProp | 'silent' | …>>`: our own `NonJsonTypeParser` maps the class to
+  `never` (ADR-0003), so all picked properties disappeared (`x`, `y`, `rotation`, `scaleX`, `silent`,
+  `ignore`, `draggable`, `z`, `zlevel`, `invisible`, `cursor` on every graphic element). The generator
+  alone handles this case correctly.
 - `Omit<GraphicComponentDisplayableOption, …>` inside a reference cycle (base → `textContent` →
   `Omit<TextOption>` → `Omit<DisplayableOption>` → base): the generator computes `Omit` from its own,
   still unfinished parse result, so the text element lost `id`, `left`, `top`, `children`, `$action`, ….
@@ -332,7 +335,8 @@ to a type parameter (that needs the generator's generic context). Every change i
 the property sets of all definitions: the four parsers only add properties, none is removed.
 
 **Consequence.** The type changes stay limited to real gaps between types and runtime (ADR-0012). The
-parsers are candidates for upstream contributions to ts-json-schema-generator (Q-07).
+three parsers for generator issues (`ResolvedOmitParser`, `MissingIndexedKeyParser`, `ArrayLikeParser`)
+are candidates for upstream fixes in ts-json-schema-generator (Q-07, [generator-issues.md](./generator-issues.md)).
 
 ---
 

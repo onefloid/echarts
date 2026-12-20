@@ -76,9 +76,10 @@ back in formatters (`{ name, value, path }`). Nested objects such as `itemStyle`
 - **`X | X[]`** is validated with `if`/`then`, so errors do not double.
 - **Stable definition names**, and the root closed against typos such as `{ xAxix: … }`.
 
-The generator needs six small ECharts-specific node parsers. Four of them fix generator behavior that
-silently dropped properties, for example `select`/`blur` on 18 series types and most graphic element
-properties. They are candidates for contributions to the generator itself.
+The generator needs six small ECharts-specific node parsers. Three of them work around generator issues
+that silently dropped properties, for example `select`/`blur` on 18 series types and the inherited
+properties of graphic text elements. These issues are reproduced without ECharts code, and the fixes are
+candidates for contributions to the generator itself.
 
 Generation takes about 1.6 s. Strict is 1.6 MB minified, 230 KB gzipped; loose is 1.9 MB / 338 KB.
 
