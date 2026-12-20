@@ -78,6 +78,9 @@ for (const type of ['Root', 'TextOption', 'ScatterOption', 'DataOption']) {
 what TypeScript resolves. Generating `TextOption` directly (not via `Root`) gives the correct result, so
 **the output depends on the order in which types are reached**.
 
+A shorter repro, from upstream #192: `interface Comment { text: string; reply: Omit<Comment, 'reply'>; }`
+gives `reply` no properties at all (expected: `text`).
+
 **Cause.** The cycle is `Base` → `textContent: Omit<TextOption>` → `TextOption extends Omit<Displayable>` →
 `Displayable extends Base`, and `Base` is still being parsed.
 - `CircularReferenceNodeParser.createType` returns an empty `ReferenceType` for a node that is still being

@@ -12,28 +12,53 @@ All three were verified on 2026-12-20 with the CLI and default options (no confi
 
 `tsc --strict` compiles all three repro files, including the example values in them.
 
-**Before filing, check these possibly related issues.** Their bodies could not be read from the session that
-wrote this file, only their titles. The upstream template asks to add to an existing issue if it is the same bug.
+A second review (2026-12-20) read the related upstream issues with their discussions, searched for further
+duplicates and re-ran the repros. It also reports that all three reproduce with a build of PR #2621 (head
+`1cd20d49`, "resolve properties of a type that is still being created in the object parsers"). That run is
+taken from the review; running the PR build from this session was blocked. The PR fixes the `Pick` problem
+from #1755, but none of these three.
 
-| Issue here | Possibly related upstream | Title |
-| --- | --- | --- |
-| 1 | #1276 (closed) | Recursive types with Omit types leads to Reference Type Not Set Yet error since v1.0.0 |
-| 1 | #192 (closed) | Error: Reference type not set yet |
-| 1 | #2234 (closed) | Incomplete schema generation: Intersections of two mapped types drop the first half of the structure |
-| 2 | #1974 (open) | Invalid index in type |
-| 3 | none found | searches for `ArrayLike` returned nothing |
+**Duplicate check.** No open duplicate was found for any of the three, so each gets its own report.
+Issues 1 and 2 should reference earlier issues and fixes:
+
+| Issue here | Upstream | Result of the review | Reference in the report |
+| --- | --- | --- | --- |
+| 1 | #192 (closed 2026-12-17) | A minimal example from the thread (2020-02-15) still reproduces this bug. When closing, the maintainer asked for a new report if the problem persists. | yes, main reference |
+| 1 | PR #2621 | Fixes part of the cyclic type resolution, not this bug | yes |
+| 1 | #1755 | Wrong references with `Pick`, fixed by PR #2621; different bug | optional, as related |
+| 1 | #1276 (closed) | Its original example works now | no |
+| 1 | #2234 (closed) | Caused by a user's monkey patch | no |
+| 2 | PR #2421 (fixes #542) | Introduced the `NeverType` branch; this report shows that branch is semantically wrong | yes, main reference |
+| 2 | #542 (closed since 2025-12) | Original exception report | yes, via PR #2421 |
+| 2 | #1974 (open) | Exception with Prisma types; maintainer suspects a duplicate of #542; different repro | only as related |
+| 3 | none | Searches for `ArrayLike`, array-like, typed array and related terms found nothing specific | no |
+
+Verified from this session against the upstream git history: commit `de2ea6e2` (2025-12-04) "fix: generic
+index access constraint case (#542) (#2421)" added the `NeverType` branch with the comment "treat it as never
+so optional properties are dropped instead of throwing". The other rows are from the review.
 
 ---
 
 ## Issue 1
 
-**Title:** `Omit` inside a reference cycle silently drops inherited properties (output depends on traversal order)
+**Title:** Omit silently drops properties when resolving recursive types
 
 **ts-json-schema-generator version:** 3.0.0 (also 2.10.0)
 
 **Does the bug also occur on the latest prerelease?** Yes (3.1.0-next.0)
 
 **Playground link or minimal example:**
+
+Shortest form, taken from #192 (posted there on 2020-02-15):
+
+```ts
+export interface Comment {
+    text: string;
+    reply: Omit<Comment, 'reply'>;
+}
+```
+
+Larger form, where the result also depends on which type is generated:
 
 ```ts
 interface Base {
@@ -56,11 +81,23 @@ export interface Root {
 **Additional steps to reproduce:**
 
 ```sh
+npx ts-json-schema-generator -p comment.ts -t Comment
 npx ts-json-schema-generator -p issue1.ts -t Root
 npx ts-json-schema-generator -p issue1.ts -t TextOption
 ```
 
+Reproduces on 2.10.0, 3.0.0, 3.1.0-next.0 and a build of PR #2621.
+
 **Actual output:**
+
+`Comment.reply` has no properties at all:
+
+```json
+"reply": {
+  "additionalProperties": false,
+  "type": "object"
+}
+```
 
 With `-t Root`, `base.textContent` only has `type` and `z`. `id` and `left`, which `TextOption` inherits from
 `Base`, are missing:
@@ -80,6 +117,19 @@ With `-t TextOption` the same type is complete (`clipPath`, `id`, `left`, `type`
 which type the traversal reaches first. No error or warning is printed.
 
 **Expected output:**
+
+`Comment.reply` is `Comment` without `reply`:
+
+```json
+"reply": {
+  "additionalProperties": false,
+  "properties": {
+    "text": { "type": "string" }
+  },
+  "required": ["text"],
+  "type": "object"
+}
+```
 
 `base.textContent` has `id`, `left`, `type` and `z`: every property of `TextOption` except `clipPath`. That is
 what TypeScript resolves `Omit<TextOption, 'clipPath'>` to.
@@ -115,11 +165,15 @@ Possible fixes:
   (`checker.getPropertiesOfType(checker.getTypeFromTypeNode(node))`), which is cycle-safe;
 - at least, throw or warn instead of emitting an incomplete object.
 
+**References:** #192 (closed 2026-12-17 with a request for a new report if the problem persists; the
+`Comment` example above is from that thread). PR #2621 improves resolution of types that are still being
+created, but does not fix this case.
+
 ---
 
 ## Issue 2
 
-**Title:** `T['key']` becomes `never` when the type argument lacks an optional key of the constraint, so the property disappears
+**Title:** Indexed access on constrained generics incorrectly resolves to never instead of unknown
 
 **ts-json-schema-generator version:** 3.0.0 (also 2.10.0)
 
@@ -148,6 +202,8 @@ export const bad: ScatterOption = { select: { color: 1 } };
 ```sh
 npx ts-json-schema-generator -p issue2.ts -t ScatterOption
 ```
+
+Reproduces on 2.10.0, 3.0.0, 3.1.0-next.0 and a build of PR #2621.
 
 **Actual output:**
 
@@ -198,11 +254,15 @@ Possible fix: when the object type is a type parameter and the key is missing fr
 in the constraint, use the constraint's property type (`unknown` here). In an intersection, `unknown` should
 act as the identity. `never` is only right when the constraint lacks the key as well.
 
+**References:** the `NeverType` branch was added by PR #2421 (commit `de2ea6e2`) to fix the exception
+reported in #542. This report is not that exception again: it shows that the fallback is semantically wrong
+when the key exists in the constraint. Related: #1974 (exception with Prisma types, a different repro).
+
 ---
 
 ## Issue 3
 
-**Title:** `ArrayLike<T>` is emitted as an object schema that rejects arrays
+**Title:** ArrayLike<T> generates an object schema that rejects valid arrays
 
 **ts-json-schema-generator version:** 3.0.0 (also 2.10.0)
 
@@ -226,7 +286,7 @@ export const fromObject: DataOption = { data: { length: 2, 0: 1, 1: 2 } };
 npx ts-json-schema-generator -p issue3.ts -t DataOption
 ```
 
-Validating with ajv 8: `{"data": [1, 2, 3]}` is rejected and `{"data": {"length": 2, "0": 1, "1": 2}}` is
+Reproduces on 2.10.0, 3.0.0, 3.1.0-next.0 and a build of PR #2621. Validating with ajv 8: `{"data": [1, 2, 3]}` is rejected and `{"data": {"length": 2, "0": 1, "1": 2}}` is
 accepted.
 
 **Actual output:**
@@ -250,8 +310,9 @@ rejected, even though arrays are the most common value of `ArrayLike<T>`.
 
 **Expected output:**
 
-Both forms that TypeScript accepts and JSON can express: arrays and array-like objects. The structural form
-should be kept and the array form added:
+Plain arrays must be accepted. That does not require dropping the array-like object form supported today,
+which TypeScript also accepts and JSON can express. One way is to keep the structural form and add the array
+form:
 
 ```json
 "data": {
