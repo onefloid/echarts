@@ -23,6 +23,10 @@ Track A: types (no dependency on the schema, can start immediately)
   A4  types(graphic): literal union for path element types                        [F-04]
   A5  types: mark internal option properties `@internal`                          [F-11]
   A6  types(media): type `MediaUnit.option` as option, not ECUnitOption          [F-02]
+  A7  types(axis/timeline/axisPointer/graph/lines): accept runtime values found in the examples
+      (`boundaryGap: false`, timeline item `tooltip` object, single `link`, numeric node id/name,
+      coordinate-array lines data, numeric text)                                   [F-13 … F-18]
+  A8  types(graphic): complete element options (z, id/left on children, keyframe scale, …)  [F-19]
 
 Track B: schema tooling (needs RFC agreement)
   B0  RFC: scope, variants, distribution, null/legacy policy
@@ -32,6 +36,11 @@ Track B: schema tooling (needs RFC agreement)
                                                                                   [depends on B1]
   B3  build(release): ship schema in npm package + `exports` + versioned $id     [depends on B2]
   B4  docs: README / website section "Using the JSON Schema"; SchemaStore entry   [depends on B3]
+
+Track D: examples (apache/echarts-examples, independent of everything else)
+  D1  fix(examples): mistakes found by the schema (findings §8.4), e.g. `lineStyle.lineWidth`,
+      `decal.shape`, `roseType: 'angle'`, root-level series options
+  D2  fix(examples): replace legacy syntax in the doc snippets (`itemStyle.normal`, …)
 
 Track C: quality (after B1, in any order, each small)
   C1  types: `@discriminator type` JSDoc on unions (moves part of ADR-0005 into source)
@@ -78,9 +87,11 @@ findings, distribution proposal, open questions. Ask explicitly for decisions on
 
 ### B2 — corpus validation in CI
 
-- Proposal: validate the official examples (`apache/echarts-examples`, JSON-able options) with the loose
-  schema as a **required** check (target: 100 % after fixing findings), strict as a **report-only** job that
-  posts the delta of error groups.
+- Proposal: validate the official examples (`apache/echarts-examples`) with the loose schema as a
+  **required** check, strict as a **report-only** job that posts the delta of error groups.
+- Measured baseline (findings §8): loose 339 / 373 examples. After A2, A7, D1 and a decision on `null`
+  (Q-02) the expectation is 372 / 373 (only the bmap example remains, Q-06), so the required check can
+  start with an explicit allow-list of the known failures and shrink it with every fix.
 - `capture-test-options.js` from the fork can be offered as an optional dev tool (it needs Playwright and a
   built `dist/`), but is not required for CI.
 
@@ -103,6 +114,7 @@ The fork keeps moving faster than upstream (ADR-0013):
 | `test(schema): unit tests …` | part of B1 |
 | `build(schema): corpus capture and validation …` | basis for B2 (validation part), capture stays a dev tool |
 | `docs(schema): specs …` | input for the RFC (B0), not upstreamed as files |
+| `build(schema): capture and validate the official examples …` | basis for B2 (examples check) and D1/D2 |
 
 Procedure per PR: create a branch from `upstream/master`, `git cherry-pick` the fork commit(s), remove
 prototype-only parts, run the repo checks, open the PR with the template. Findings that come up in review

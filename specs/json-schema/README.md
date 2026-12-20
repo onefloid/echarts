@@ -57,6 +57,17 @@ npm run schema:capture
 
 # 4. Validate the corpus with both schemas and print the top error groups
 npm run schema:validate
+
+# 5. Official examples: needs a checkout of apache/echarts-examples (~1.5 minutes)
+git clone --depth 1 https://github.com/apache/echarts-examples ../echarts-examples
+node build/schema/capture-test-options.js --examples ../echarts-examples
+node build/schema/validate-corpus.js --corpus tmp/schema/examples-corpus \
+    --out tmp/schema/option.examples-corpus-report.json
+node build/schema/validate-corpus.js --schema tmp/schema/option.loose.schema.json \
+    --corpus tmp/schema/examples-corpus --out tmp/schema/option.loose.examples-corpus-report.json
+# Triage by cause (rules from the manual review, findings §8)
+node build/schema/classify-errors.js tmp/schema/option.loose.examples-corpus-report.json \
+    tmp/schema/examples-corpus tmp/schema/option.loose.schema.json --groups
 ```
 
 Outputs in `tmp/schema/`:
@@ -65,7 +76,8 @@ Outputs in `tmp/schema/`:
 | --- | --- |
 | `option.schema.json`, `option.loose.schema.json` | the schemas |
 | `option*.report.json` | generator report: stats, non-JSON types removed, renamed definitions, fallbacks (TS constructs the generator could not handle) |
-| `corpus/`, `corpus-compat/`, `corpus.summary.json` | captured options as passed to `setOption`, and after ECharts' preprocessors (backward compatibility) |
+| `corpus/`, `corpus-compat/`, `corpus.summary.json` | captured options of `test/*.html` as passed to `setOption`, and after ECharts' preprocessors (backward compatibility) |
+| `examples-corpus/`, `examples-corpus-compat/`, `examples-corpus.summary.json` | the same for the official examples |
 | `option*.corpus*-report.json` | validation results, errors grouped by normalized path |
 
 ## Code map
@@ -76,18 +88,26 @@ Outputs in `tmp/schema/`:
 | `build/schema/parsers.js` | Custom node parsers: runtime-only types → `never`; `keyof typeof obj` via the type checker |
 | `build/schema/postProcess.js` | Header, stable names, discriminated unions, `X \| X[]`, closed root, strict/loose |
 | `build/schema/subTypeDefaults.js` | Which sub type ECharts uses when `type` is missing (mirrors `registerSubTypeDefaulter`) |
-| `build/schema/capture-test-options.js` | Builds the option corpus from `test/*.html` with Playwright |
+| `build/schema/capture-test-options.js` | Builds the option corpus from `test/*.html` or, with `--examples`, from apache/echarts-examples with Playwright |
 | `build/schema/validate-corpus.js` | Validates a corpus, classifies legacy syntax, aggregates errors |
+| `build/schema/classify-errors.js` | Assigns each error group of a report a cause (rules from the manual review of the examples) |
 | `test/ut/spec/schema/optionSchema.test.ts` | Unit tests of the schema behavior |
 | `src/component/{dataZoom,visualMap,legend,timeline}/*Model.ts` | Type fix: narrow `type` to literals (see findings F-03) |
 
 ## Result in one paragraph
 
 Generating the schema works: ~1.5 s, 295 definitions, 1.5 MB minified / 216 KB gzipped, only
-two TypeScript constructs needed a fallback. The **loose** schema accepts 87.5 % of 2,473
-real options captured from the test suite; most of the rest are genuine mistakes or loose
-usage in test cases (typos, `null` values, wrong placement). The **strict** schema accepts
-48.2 % as-is and 68.0 % when legacy syntax (ECharts 2–4 options still supported by the
-backward-compatibility code) is ignored; it found real typos in the test suite (e.g. `chidren`).
+two TypeScript constructs needed a fallback.
+
+Against the **official examples** (apache/echarts-examples, 373 examples with options) the **loose**
+schema accepts 339 examples (91.6 % of the options; 93.5 % of the gallery examples). Every one of the 34
+failures was reviewed: 15 are type gaps, 11 are `null` values, 8 are real mistakes in the examples, 1 uses
+the bmap extension. With `null` accepted and the type gaps fixed, 97.6 % would pass and the rest are true
+positives — no unexplained false positive. The **strict** schema accepts 80.2 % of the gallery examples and
+found 30 examples with silently ignored mistakes (`lineStyle.lineWidth`, `decal.shape`, `roseType: 'angle'`, …).
+
+Against the 2,473 options of the regression tests (`test/*.html`, many deliberately old or odd) loose
+accepts 87.5 %, strict 48.2 % (68.0 % ignoring legacy syntax).
+
 The remaining gaps are mostly in the TypeScript types themselves, which a schema makes visible.
-Details: [findings.md](./findings.md).
+Details: [findings.md](./findings.md), §8 for the examples.

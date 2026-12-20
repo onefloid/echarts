@@ -51,3 +51,13 @@ Recommendation: document composition; the generator setup can be reused by exten
 `ts-json-schema-generator` brings its own TypeScript (5.9/6.x) next to the repo's 4.4.3. Acceptable as a
 devDependency? It adds ~31 MB to `node_modules`. The alternative is a custom generator on the type checker
 (more control, more code to maintain).
+
+## Q-08 — User payload in data items
+
+Users put their own fields into data items and read them back in formatters
+(`{ name, value, path, size }` in treemap examples, `graph.categories[].keyword`). The types do not declare
+such fields, so the strict schema rejects them (findings F-21).
+Options: (a) keep data items closed (typos in data items are found), (b) open all data item objects in
+strict (post-processing on `*DataItemOption`, node, category and level items), (c) a documented field like
+`extra` for payload (breaking for existing data).
+Recommendation: (b). Data is user content; typo detection matters for the configuration, not for the data.

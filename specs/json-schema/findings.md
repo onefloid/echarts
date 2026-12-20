@@ -64,8 +64,8 @@ Reading the table:
   compatibility handling happens outside the preprocessors (e.g. `grid.x/y/x2/y2` in layout code), and
   `compatStyle` flattens `itemStyle.normal.label` into `itemStyle.label`, which is still wrong. So a
   "compat" schema can not be obtained by running the preprocessors first; it would have to be modeled.
-- The corpus is a regression suite: it deliberately contains old syntax and edge cases. A corpus from
-  the official examples will look better and should be the upstream acceptance metric (ADR-0009).
+- The corpus is a regression suite: it deliberately contains old syntax and edge cases. The official
+  examples score clearly better (§8) and should be the upstream acceptance metric (ADR-0009).
 
 ## 4. True positives: mistakes in test options found by the strict schema
 
@@ -119,3 +119,121 @@ more precise (errors of the right sub type instead of all branches). Fixing type
   expressible in JSON Schema.
 - Behavior that depends on merge state (`setOption` with partial options) is not modeled (Q-04).
 - Functions and runtime objects are not part of JSON (ADR-0003).
+
+## 8. Official examples (apache/echarts-examples)
+
+Checkout `d28faad` (2026-12-17) of `apache/echarts-examples`, captured with
+`capture-test-options.js --examples <checkout>`: every top-level example in `public/examples/ts`
+(gallery, 297) and every snippet in `public/examples/ts/doc-example` (documentation, 80) runs like in the
+examples site sandbox (transpiled, `myChart` / `app` / `ROOT_PATH` / `CDN_PATH`, resulting `option` set).
+Data is served from the checkout. GL examples (`ts/gl/`) are excluded: they need echarts-gl, which the
+schema does not cover (Q-06). At most 10 `setOption` calls per example are kept (timers in races and live
+charts would otherwise dominate).
+
+### 8.1 Corpus
+
+| Metric | Value |
+| --- | --- |
+| Examples | 377 (297 gallery, 80 doc snippets) |
+| With options | 373 (4 need scripts from the CDN, which is not reachable: `bar-race-country`, `circle-packing-with-d3`, `data-transform-aggregate`, `map-usa-projection`) |
+| Options | 405 |
+| Capture time | 1.5 min |
+| Normalizations | 357 functions dropped, 180 arrays truncated, 4 typed arrays converted, 16 gradient instances and 5 DOM elements dropped |
+| Runtime errors after `setOption` | 22 examples (maps not registered because the site preloads them, bmap not available); the options were captured before |
+
+### 8.2 Validation
+
+| Schema | Corpus | Valid options | Valid ignoring legacy | Examples fully valid |
+| --- | --- | --- | --- | --- |
+| loose | as passed to `setOption` | **91.6 %** | 91.6 % | **339 / 373** |
+| loose | after preprocessors | 91.4 % | 91.4 % | 338 / 373 |
+| strict | as passed to `setOption` | 72.1 % | 77.8 % | 271 / 373 (+21 legacy only) |
+| strict | after preprocessors | 70.1 % | 73.8 % | 263 / 373 (+13 legacy only) |
+
+By source (examples fully valid):
+
+| | gallery (293) | doc snippets (80) |
+| --- | --- | --- |
+| loose | **93.5 %** | 81.3 % |
+| strict | 80.2 % | 45.0 % |
+| strict, ignoring legacy | 81.9 % | 65.0 % |
+
+The doc snippets are older (ECharts 3/4 era syntax), the gallery is maintained against the current version.
+
+### 8.3 Why examples fail: every error group reviewed
+
+Each error group was reviewed by hand and assigned a cause; the result is encoded in
+`build/schema/classify-errors.js` so the numbers can be reproduced. An example can fail for more than one
+cause; "only" counts examples where this is the sole cause.
+
+Loose (34 failing examples):
+
+| Cause | Examples | only this cause |
+| --- | --- | --- |
+| Type gap (TS narrower than the runtime) | 15 | 14 |
+| `null` as value (Q-02) | 11 | 10 |
+| **Mistake in the example** (true positive) | 8 | 8 |
+| Extension (bmap coordinate system, Q-06) | 1 | 1 |
+
+Strict (102 failing examples):
+
+| Cause | Examples | only this cause |
+| --- | --- | --- |
+| Legacy syntax (ADR-0010) | 38 | 21 |
+| **Mistake in the example** (true positive) | 30 | 18 |
+| Type gap | 27 | 19 |
+| `null` as value | 13 | 7 |
+| Schema limitation: `graphic` as element or element list (F-22) | 8 | 3 |
+| User payload in data items (F-21) | 6 | 3 |
+| Extension (bmap) | 5 | 5 |
+| Corpus artifact: image/canvas dropped from a pattern (ADR-0009 normalization) | 2 | 2 |
+
+**What this means for the loose schema:** every one of the 34 failures has an explanation. With `null`
+accepted (Q-02, recommendation (b)) and the type gaps F-07, F-08, F-13 … F-18 fixed, the loose schema would
+accept **364 of 373 examples (97.6 %)**; the remaining 9 are the 8 examples with real mistakes and one bmap
+example. There is no unexplained false positive.
+
+### 8.4 Mistakes in the examples (true positives)
+
+All of these are silently ignored or misinterpreted at runtime:
+
+| Error | Example(s) | What it is |
+| --- | --- | --- |
+| `roseType: 'angle'` | 5 doc snippets `tutorial-styling-step*` | only `'radius'` / `'area'` exist; `'angle'` works by accident as truthy → radius |
+| `radar.name: { formatter, textStyle }` | doc `radar` | ECharts 4 syntax, ignored since `axisName`; `RadarModel` reads only `axisName` |
+| `magicType.type: ['pie', …]` | doc `pie-media` | `'pie'` is not a magic type |
+| `animation: 0` | `matrix-mbti` | boolean expected |
+| `lineStyle.lineWidth` | `matrix-sparkline` | is `width` (`lineWidth` is the zrender style name) |
+| `decal.shape: 'circle'` | `matrix-mbti` | is `symbol` |
+| `axisLine.color`, `axisTick.color` | doc `aria-decal-newspaper` | belong into `lineStyle.color` |
+| root `calculable` | `bar1`, `mix-zoom-on-value`, doc `timeline-dynamic-series` | ECharts 2 option, no effect |
+| root `markLine`, `progressive`, `progressiveThreshold`, `silent`, `dataGroupId` | `pictorialBar-body-fill`, `pictorialBar-hill`, `lines-ny`, `scatter-nutrients-matrix`, `sunburst-label-rotate`, `bar-drilldown` | series options placed on the root |
+| `scale`, `splitNumber` on a category axis | `bar-histogram`, doc `candlestick-axisPointer` | value-axis options, no effect |
+| `top`, `height`, `show` on an inside dataZoom | `candlestick-touch`, `line-function` | slider-only options |
+| `smooth`, `connectNulls` on a scatter series | doc `axisPointer-handle-image` | line-only options |
+| `xAxisIndex`, `yAxisIndex` on `grid` | doc `canvas-vs-svg` | no such grid option |
+| `calculable` on a piecewise visualMap | `heatmap-large-piecewise`, doc `map-visualMap-piecewise-text` | continuous-only option |
+| `layout` on a sankey series | `sankey-simple` | removed option |
+
+These are candidates for a small fix PR in `apache/echarts-examples` (pr-plan, track D).
+
+### 8.5 New type gaps found by the examples
+
+| Id | Finding | Evidence |
+| --- | --- | --- |
+| F-13 | `boundaryGap: false` on value/time axes: typed as `[min, max]` only, runtime accepts booleans (`parseBoundaryGapOption`, warns only for `true`) | `area-time-axis`, `scatter-map-brush` |
+| F-14 | Timeline data item `tooltip` typed `boolean`, objects (`{ formatter }`) are used | `mix-timeline-finance`, doc `mix-timeline-all` |
+| F-15 | `axisPointer.link` typed as array, a single object is normalized to an array by the preprocessor in `component/axisPointer/install.ts` | doc `candlestick-axisPointer` |
+| F-16 | Graph node `id` / `name` typed `string`, while `OptionId` / `OptionName` are `string \| number` everywhere else | `graph-webkit-dep`, `graph-life-expectancy` |
+| F-17 | `lines` data items as plain coordinate arrays `[[x1, y1], [x2, y2]]` work at runtime, typed as objects only | `lines-airline` |
+| F-18 | Numbers as text (`xAxis.name: 2017`, `title.text: 1800`) work, typed `string` | `pictorialBar-forest`, `scatter-life-expectancy-timeline` |
+| F-19 | Graphic element types are incomplete: `z` on group children, `id`/`left`/`right` on group children, `left`/`top` on text elements, `ignore`/`silent` on rect, `textAlign`/`textVerticalAlign` in text style, `scaleX`/`scaleY` in keyframes | 11 examples (8 gallery: `graphic-*`, `matrix-*`, `line-graphic`, `candlestick-touch`; 3 doc snippets) |
+| F-20 | `select` state options are not typed for every series (scatter) | `geo-svg-map`; needs a check whether runtime supports it |
+| F-07, F-08 | confirmed: `matrix.*.data[].children` as strings (3 examples), `magicType` `'tiled'` (2 doc snippets) | |
+
+### 8.6 New schema findings
+
+| Id | Finding | Proposal |
+| --- | --- | --- |
+| F-21 | Data items carry user payload that formatters read back (`treemap` `path`/`size`/`discretion`, `graph.categories[].keyword`/`base`). Strict rejects them. | Strict variant: keep data item objects open (`additionalProperties` allowed for `*DataItemOption`, node and category items), see Q-08 |
+| F-22 | `graphic` accepts a component option, an element or a list of elements (`GraphicComponentLooseOption`); the union has two open `type` branches and can not be discriminated, so errors are noisy | Type: separate the element form from the component form, or annotate; post-processing could treat "has `elements`" as the component branch |

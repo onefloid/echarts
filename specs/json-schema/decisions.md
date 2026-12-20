@@ -202,8 +202,12 @@ classifies known legacy property names, and reports per option and per test case
 cases written over 10+ years with every option variant the maintainers cared about — including legacy
 syntax and deliberately odd inputs — which is exactly where false positives hide.
 
-**Caveat.** The corpus is biased towards edge cases and old syntax; a corpus of the official examples
-(`apache/echarts-examples`) should be added upstream (it is not reachable from this prototype environment).
+**Caveat.** The test corpus is biased towards edge cases and old syntax. Therefore the official examples
+(`apache/echarts-examples`) are captured too (`--examples <checkout>`): each example runs like in the
+examples site sandbox (code transpiled with TypeScript, run with `myChart`, `app`, `ROOT_PATH`, `CDN_PATH`,
+the resulting `option` set), data is served from the checkout, at most 10 `setOption` calls per example are
+kept. The examples are the better acceptance metric (findings §8); the test corpus stays useful to find
+edge cases.
 
 ---
 
