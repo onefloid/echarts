@@ -101,7 +101,11 @@ export interface TimelineDataItemOption extends SymbolOptionMixin {
         label?: TimelineLabelOption
     }
 
-    tooltip?: boolean
+    /**
+     * `false` disables the tooltip of this data item. An object overrides
+     * `timeline.tooltip` for this data item.
+     */
+    tooltip?: boolean | CommonTooltipOption<CallbackDataParams>
 }
 
 export interface TimelineOption extends ComponentOption,

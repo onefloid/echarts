@@ -160,7 +160,12 @@ export type NumericAxisBoundaryGapOptionItemValue = number | string | NullUndefi
 
 export interface NumericAxisBaseOptionCommon extends AxisBaseOptionCommon {
 
-    boundaryGap?: NumericAxisBoundaryGapOption;
+    /**
+     * `false` is treated as no gap, i.e., `[0, 0]`. It is accepted because
+     * `boundaryGap: false` is commonly set on all axes regardless of type.
+     * (`true` is only meaningful for category axis.)
+     */
+    boundaryGap?: NumericAxisBoundaryGapOption | false;
 
     /**
      * AxisTick and axisLabel and splitLine are calculated based on splitNumber.

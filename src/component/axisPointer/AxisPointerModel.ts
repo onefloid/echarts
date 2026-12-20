@@ -32,7 +32,7 @@ interface MapperParamAxisInfo {
     axisDim: string
 }
 
-interface AxisPointerLink {
+export interface AxisPointerLink {
     xAxisIndex?: number[] | 'all'
     yAxisIndex?: number[] | 'all'
     xAxisId?: string[]
@@ -64,7 +64,10 @@ export interface AxisPointerOption extends ComponentOption, Omit<CommonAxisPoint
 
     type?: 'line' | 'shadow' | 'cross' | 'none'
 
-    link?: AxisPointerLink[]
+    /**
+     * A single link object is normalized to an array in the preprocessor.
+     */
+    link?: AxisPointerLink | AxisPointerLink[]
 }
 
 
