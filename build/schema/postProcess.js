@@ -294,6 +294,113 @@ function applySingleOrArray(schema) {
     return count;
 }
 
+/**
+ * Loose variant only: accept `null` for every property value, array item and
+ * additional property value. `null` is commonly used in options to mean "not
+ * set" and is treated like `undefined` by the runtime almost everywhere
+ * (`retrieve`, `== null` checks, `defaults`). See ADR-0014.
+ *
+ * A schema with its own `type` gets `'null'` added to `type` (and to `enum`).
+ * Any other schema `S` (`$ref`, `anyOf`, ...) becomes
+ * `{ if: { type: 'null' }, else: S }`, which keeps the error messages of `S`
+ * for non-null values (an `anyOf` would add noise).
+ * `if` and `not` subschemas are left untouched: they are conditions (e.g. the
+ * discriminators), not value schemas.
+ */
+const ANNOTATION_KEYS = ['description', 'markdownDescription', 'deprecated', 'default', 'title'];
+
+function allowsNull(node) {
+    if (!node || typeof node !== 'object' || !Object.keys(node).length) {
+        return true;
+    }
+    const type = node.type;
+    return type === 'null' || (Array.isArray(type) && type.indexOf('null') >= 0)
+        || (node.if && node.if.type === 'null' && !node.then);
+}
+
+const COMBINATOR_KEYS = ['$ref', 'anyOf', 'oneOf', 'allOf', 'if', 'not'];
+
+/**
+ * Returns the replacement for `node`, `node` itself if changed in place, or
+ * `null` if nothing needs to change.
+ */
+function nullable(node) {
+    if (typeof node !== 'object' || Array.isArray(node) || allowsNull(node)) {
+        return null;
+    }
+    // Compact form: `{ type: 'number' }` => `{ type: ['number', 'null'] }`.
+    if (node.type && !COMBINATOR_KEYS.some(key => key in node)) {
+        node.type = [].concat(node.type, 'null');
+        if ('const' in node) {
+            node.enum = [node.const];
+            delete node.const;
+        }
+        if (node.enum) {
+            node.enum = node.enum.concat(null);
+        }
+        return node;
+    }
+    const wrapper = { if: { type: 'null' }, else: node };
+    ANNOTATION_KEYS.forEach(function (key) {
+        if (key in node) {
+            wrapper[key] = node[key];
+            delete node[key];
+        }
+    });
+    return wrapper;
+}
+
+function allowNullValues(schema) {
+    let count = 0;
+    const seen = new WeakSet();
+    function wrap(holder, key) {
+        const wrapped = nullable(holder[key]);
+        if (wrapped) {
+            // Visited later on (a wrapper descends into `else`).
+            holder[key] = wrapped;
+            count++;
+        }
+    }
+    function visit(node) {
+        if (!node || typeof node !== 'object' || seen.has(node)) {
+            return;
+        }
+        seen.add(node);
+        if (Array.isArray(node)) {
+            node.forEach(visit);
+            return;
+        }
+        if (node.properties && typeof node.properties === 'object') {
+            Object.keys(node.properties).forEach(function (key) {
+                wrap(node.properties, key);
+            });
+        }
+        if (node.items) {
+            if (Array.isArray(node.items)) {
+                node.items.forEach(function (item, i) {
+                    wrap(node.items, i);
+                });
+            }
+            else {
+                wrap(node, 'items');
+            }
+        }
+        if (node.additionalItems && typeof node.additionalItems === 'object') {
+            wrap(node, 'additionalItems');
+        }
+        if (node.additionalProperties && typeof node.additionalProperties === 'object') {
+            wrap(node, 'additionalProperties');
+        }
+        Object.keys(node).forEach(function (key) {
+            if (key !== 'if' && key !== 'not') {
+                visit(node[key]);
+            }
+        });
+    }
+    visit(schema);
+    return count;
+}
+
 function postProcess(rawSchema, opts) {
     const schema = Object.assign({
         $schema: 'http://json-schema.org/draft-07/schema#',
@@ -317,6 +424,7 @@ function postProcess(rawSchema, opts) {
     const renamed = renameUnstableDefinitions(schema);
     const discriminated = applyDiscriminators(schema, opts);
     const singleOrArray = applySingleOrArray(schema);
+    const nullableValues = opts.loose ? allowNullValues(schema) : 0;
 
     let anyCount = 0;
     walk(schema, function (node) {
@@ -336,6 +444,7 @@ function postProcess(rawSchema, opts) {
         renamedUnstableDefinitions: Object.keys(renamed).length,
         closedRoot,
         singleOrArrayUnions: singleOrArray,
+        nullableValues,
         discriminatedUnions: Object.keys(discriminated.named).length + discriminated.anonymous,
         discriminatedNamed: discriminated.named,
         unusedSubTypeDefaults: discriminated.unusedDefaults,
