@@ -109,8 +109,23 @@ const LEGACY_PROPS = [
     'show'
 ];
 
+/**
+ * ECharts 4 graphic / custom series text style, converted by
+ * `convertFromEC4CompatibleStyle` in `src/util/styleCompat.ts`.
+ * Only legacy inside a `style` object.
+ */
+const EC4_STYLE_PROPS = [
+    'textFill', 'textStroke', 'textPosition', 'textOffset', 'textRotation', 'textDistance',
+    'textStrokeWidth', 'textAlign', 'textVerticalAlign', 'textLineHeight', 'textWidth', 'textHeight',
+    'textBackgroundColor', 'textPadding', 'textBorderColor', 'textBorderWidth', 'textBorderRadius',
+    'textBoxShadowColor', 'textBoxShadowBlur', 'textBoxShadowOffsetX', 'textBoxShadowOffsetY'
+];
+
 function isLegacyError(key) {
     const m = key.match(/ additionalProperties: (\S+)$/);
+    if (m && EC4_STYLE_PROPS.indexOf(m[1]) >= 0) {
+        return /\/style additionalProperties/.test(key);
+    }
     if (!m || LEGACY_PROPS.indexOf(m[1]) < 0) {
         return false;
     }
