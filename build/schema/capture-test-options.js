@@ -28,9 +28,17 @@
  * own preprocessors (backward compatibility) ran. Comparing both separates
  * legacy syntax from real schema/type gaps.
  *
+ * With `--examples <dir>` the official examples of a local checkout of
+ * apache/echarts-examples are captured instead (`public/examples/ts/*.{ts,js}`
+ * and `public/examples/ts/doc-example/*`, GL examples excluded). Each example
+ * runs like in the examples site sandbox: the code is transpiled, run with
+ * `myChart`, `app`, `ROOT_PATH`, `CDN_PATH` and the resulting `option` is set.
+ * Data is served from the local checkout, CDN scripts are not reachable.
+ *
  * Usage:
  *   node build/schema/capture-test-options.js [--out <dir>] [--filter <substr>]
  *       [--concurrency <n>] [--timeout <ms>] [--max-array <n>]
+ *       [--examples <echarts-examples dir>] [--max-per-case <n>]
  *
  * Requires `dist/echarts.js` (committed release build or `npm run build`).
  */
@@ -39,6 +47,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { chromium } = require('playwright');
+const ts = require('typescript');
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -50,7 +59,10 @@ function parseArgs(argv) {
         timeout: 4000,
         // Large data arrays are repetitive. Keep the first items only: keeps
         // the corpus small and validation fast.
-        maxArray: 200
+        maxArray: 200,
+        examples: null,
+        // Examples with timers (races, live data) call setOption repeatedly.
+        maxPerCase: 0
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -69,8 +81,25 @@ function parseArgs(argv) {
         else if (arg === '--max-array') {
             args.maxArray = +argv[++i];
         }
+        else if (arg === '--examples') {
+            args.examples = path.resolve(argv[++i]);
+        }
+        else if (arg === '--max-per-case') {
+            args.maxPerCase = +argv[++i];
+        }
         else {
             throw new Error('Unknown argument: ' + arg);
+        }
+    }
+    if (args.examples) {
+        if (!argv.includes('--out')) {
+            args.out = path.join(ROOT, 'tmp/schema/examples-corpus');
+        }
+        if (!argv.includes('--max-per-case')) {
+            args.maxPerCase = 10;
+        }
+        if (!argv.includes('--timeout')) {
+            args.timeout = 6000;
         }
     }
     return args;
@@ -199,12 +228,108 @@ function installCaptureInPage(maxArray) {
     };
 }
 
-async function captureCase(context, baseUrl, file, args) {
+function listTestCases(args, baseUrl) {
+    return fs.readdirSync(path.join(ROOT, 'test'))
+        .filter(f => /\.html$/.test(f) && f.indexOf(args.filter) >= 0)
+        .sort()
+        .map(f => ({ id: f.replace(/\.html$/, ''), url: baseUrl + '/test/' + f }));
+}
+
+const EXAMPLE_PREFIX = '/__example__/';
+const EXAMPLE_PUBLIC_PREFIX = '/__examples_public__';
+const EXAMPLE_CDN_PATH = 'https://cdn.jsdelivr.net/npm/';
+
+/**
+ * Examples of apache/echarts-examples: top level `ts/*.{ts,js}` and
+ * `ts/doc-example/*.js`. Returns case ids mapped to source files.
+ */
+function listExampleCases(args, baseUrl) {
+    const tsDir = path.join(args.examples, 'public/examples/ts');
+    const sources = {};
+    fs.readdirSync(tsDir).filter(f => /\.(ts|js)$/.test(f)).forEach(function (f) {
+        const id = f.replace(/\.(ts|js)$/, '');
+        // Prefer the TS source if both exist.
+        if (!sources[id] || /\.ts$/.test(f)) {
+            sources[id] = path.join(tsDir, f);
+        }
+    });
+    const docDir = path.join(tsDir, 'doc-example');
+    if (fs.existsSync(docDir)) {
+        fs.readdirSync(docDir).filter(f => /\.(ts|js)$/.test(f)).forEach(function (f) {
+            sources['doc-example.' + f.replace(/\.(ts|js)$/, '')] = path.join(docDir, f);
+        });
+    }
+    args.exampleSources = sources;
+    return Object.keys(sources)
+        .filter(id => id.indexOf(args.filter) >= 0)
+        .sort()
+        .map(id => ({ id, url: baseUrl + EXAMPLE_PREFIX + encodeURIComponent(id) + '.html' }));
+}
+
+/**
+ * Like the examples site (src/editor/sandbox/setup.js): transpile, wrap into a
+ * function receiving the sandbox globals, return `[option, css]`.
+ */
+function compileExample(file) {
+    let source = fs.readFileSync(file, 'utf8');
+    const output = ts.transpileModule(source, {
+        compilerOptions: { target: ts.ScriptTarget.ES2017, module: ts.ModuleKind.ESNext }
+    }).outputText;
+    const code = output.replace(/^\s*export\s*\{\s*\};?\s*$/mg, '');
+    return 'window.__exampleMain = function (myChart, app, setTimeout, setInterval, ROOT_PATH, CDN_PATH) {\n'
+        + 'var css, option;\n' + code + '\nreturn [option, css];\n};\n';
+}
+
+function exampleHarness(id, baseUrl) {
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>'
+        + '<div id="main" style="width:900px;height:600px"></div>'
+        + '<script src="/dist/echarts.js"></script>'
+        + '<script src="/test/lib/jquery.min.js"></script>'
+        + '<script src="/test/lib/ecStat.min.js"></script>'
+        + '<script src="' + EXAMPLE_PREFIX + encodeURIComponent(id) + '.code.js"></script>'
+        + '<script>'
+        + 'var myChart = echarts.init(document.getElementById("main"));'
+        + 'var app = {};'
+        + 'var res = window.__exampleMain(myChart, app, setTimeout, setInterval, '
+        + JSON.stringify(baseUrl + EXAMPLE_PUBLIC_PREFIX) + ', ' + JSON.stringify(EXAMPLE_CDN_PATH) + ');'
+        + 'if (res && res[0] && typeof res[0] === "object") { myChart.setOption(res[0], true); }'
+        + '</script></body></html>';
+}
+
+function routeExample(route, url, baseUrl, args) {
+    const urlPath = decodeURIComponent(url.slice(baseUrl.length).split('?')[0]);
+    if (urlPath.indexOf(EXAMPLE_PUBLIC_PREFIX + '/') === 0) {
+        const publicDir = path.join(args.examples, 'public');
+        const file = path.join(publicDir, urlPath.slice(EXAMPLE_PUBLIC_PREFIX.length));
+        if (file.indexOf(publicDir) !== 0 || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+            return route.fulfill({ status: 404, body: '' });
+        }
+        return route.fulfill({ path: file });
+    }
+    if (urlPath.indexOf(EXAMPLE_PREFIX) === 0) {
+        const name = urlPath.slice(EXAMPLE_PREFIX.length);
+        let m = name.match(/^(.+)\.code\.js$/);
+        if (m && args.exampleSources[m[1]]) {
+            return route.fulfill({
+                contentType: 'application/javascript',
+                body: compileExample(args.exampleSources[m[1]])
+            });
+        }
+        m = name.match(/^(.+)\.html$/);
+        if (m && args.exampleSources[m[1]]) {
+            return route.fulfill({ contentType: 'text/html', body: exampleHarness(m[1], baseUrl) });
+        }
+        return route.fulfill({ status: 404, body: '' });
+    }
+    return null;
+}
+
+async function captureCase(context, url, args) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e.message).slice(0, 200)));
     try {
-        await page.goto(baseUrl + '/test/' + file, { waitUntil: 'load', timeout: args.timeout * 2 });
+        await page.goto(url, { waitUntil: 'load', timeout: args.timeout * 2 });
     }
     catch (e) {
         errors.push('goto: ' + String(e.message).split('\n')[0]);
@@ -255,12 +380,16 @@ async function main() {
         if (/\/dist\/echarts\.js(\?|$)/.test(url)) {
             return route.fulfill({ contentType: 'application/javascript', body: instrumented });
         }
+        if (args.examples) {
+            const handled = routeExample(route, url, baseUrl, args);
+            if (handled) {
+                return handled;
+            }
+        }
         return route.continue();
     });
 
-    const files = fs.readdirSync(path.join(ROOT, 'test'))
-        .filter(f => /\.html$/.test(f) && f.indexOf(args.filter) >= 0)
-        .sort();
+    const cases = args.examples ? listExampleCases(args, baseUrl) : listTestCases(args, baseUrl);
 
     const compatOut = args.out + '-compat';
     [args.out, compatOut].forEach(function (dir) {
@@ -268,16 +397,20 @@ async function main() {
         fs.mkdirSync(dir, { recursive: true });
     });
 
-    const summary = { cases: files.length, casesWithOptions: 0, options: 0, dropped: {}, pageErrors: {} };
+    const summary = {
+        source: args.examples ? 'apache/echarts-examples' : 'test/*.html',
+        cases: cases.length, casesWithOptions: 0, options: 0, dropped: {},
+        casesWithoutOptions: [], pageErrors: {}
+    };
     let next = 0;
     async function worker() {
-        while (next < files.length) {
-            const file = files[next++];
-            const { captured, errors } = await captureCase(context, baseUrl, file, args);
-            const base = file.replace(/\.html$/, '');
+        while (next < cases.length) {
+            const item0 = cases[next++];
+            const { captured, errors } = await captureCase(context, item0.url, args);
+            const base = item0.id;
             let n = 0;
             captured.forEach(function (item) {
-                if (!item.option) {
+                if (!item.option || (args.maxPerCase && n >= args.maxPerCase)) {
                     return;
                 }
                 const name = base + '__' + (n++) + '.json';
@@ -293,10 +426,13 @@ async function main() {
                 summary.casesWithOptions++;
                 summary.options += n;
             }
-            if (errors.length) {
-                summary.pageErrors[file] = errors.slice(0, 3);
+            else {
+                summary.casesWithoutOptions.push(base);
             }
-            process.stdout.write('\r' + next + '/' + files.length + ' cases, ' + summary.options + ' options');
+            if (errors.length) {
+                summary.pageErrors[base] = errors.slice(0, 3);
+            }
+            process.stdout.write('\r' + next + '/' + cases.length + ' cases, ' + summary.options + ' options');
         }
     }
     const workers = [];
@@ -307,7 +443,8 @@ async function main() {
     await browser.close();
     server.close();
 
-    fs.writeFileSync(path.join(args.out, '..', 'corpus.summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    summary.casesWithoutOptions.sort();
+    fs.writeFileSync(args.out + '.summary.json', JSON.stringify(summary, null, 2) + '\n');
     console.log('\nCorpus: ' + path.relative(ROOT, args.out) + ' (' + summary.options + ' options from '
         + summary.casesWithOptions + '/' + summary.cases + ' cases)');
 }
