@@ -118,6 +118,51 @@ describe('option JSON Schema (prototype)', function () {
         'timeline with baseOption and options': {
             baseOption: { timeline: { axisType: 'category', data: ['2001', '2002'] }, series: [{ type: 'bar' }] },
             options: [{ series: [{ data: [1, 2] }] }, { series: [{ data: [3, 4] }] }]
+        },
+        // Type gaps found by the validation against the official examples.
+        'matrix header cells with string children': {
+            matrix: { x: { data: [{ value: 'A', children: ['A1', { value: 'A2', children: ['A21'] }] }] } }
+        },
+        'boundaryGap false on a value axis': {
+            xAxis: { type: 'value', boundaryGap: false }, yAxis: { boundaryGap: false }
+        },
+        'timeline data item with tooltip object': {
+            timeline: { data: ['2001', { value: '2002', tooltip: { formatter: '{b}' } }] }
+        },
+        'single axisPointer link object': {
+            axisPointer: { link: { xAxisIndex: 'all' } }
+        },
+        'graph nodes with numeric id and name': {
+            series: [{
+                type: 'graph',
+                data: [{ id: 0, name: 2001 }, { id: 1, name: 'b' }],
+                links: [{ source: 0, target: 1 }]
+            }]
+        },
+        'lines data items given as coords only': {
+            series: [{ type: 'lines', coordinateSystem: 'geo', data: [[[120, 30], [121, 31]]] }]
+        },
+        'select and blur states on a scatter series': {
+            series: [{
+                type: 'scatter',
+                selectedMode: 'single',
+                select: { label: { color: '#fff' } },
+                blur: { itemStyle: { opacity: 0.1 } }
+            }]
+        },
+        'graphic elements with transform, layout, z and silent': {
+            graphic: {
+                elements: [{
+                    type: 'group', left: 'center', top: 10, rotation: 0.5, scaleX: 2,
+                    children: [
+                        { type: 'rect', z: 100, silent: true, shape: { width: 10, height: 10 } },
+                        { type: 'text', id: 't', left: 0, x: 5, style: { text: 'x', fill: '#333' } }
+                    ]
+                }]
+            }
+        },
+        'dataset in keyed column format': {
+            dataset: { source: { product: ['Matcha', 'Milk Tea'], 2015: [43.3, 83.1] } }
         }
     };
 
@@ -165,6 +210,20 @@ describe('option JSON Schema (prototype)', function () {
     it('rejects legacy `normal` style hierarchy (handled by backward compat at runtime)', function () {
         const option = { series: [{ type: 'bar', itemStyle: { normal: { color: 'red' } } }] };
         expect(errorsOf(strict, option)).toContain('/series/0/itemStyle additionalProperties:normal');
+    });
+
+    it('accepts null as "not set" (loose only)', function () {
+        // JSON input, e.g. from a configuration file.
+        const option: unknown = JSON.parse(JSON.stringify({
+            title: { text: null, left: null },
+            visualMap: { min: 0, max: 10, text: [null, 'low'] },
+            series: [{ type: 'line', stack: null, lineStyle: { color: null }, data: [1, 2] }]
+        } as Record<string, unknown>));
+        expect(errorsOf(strict, option)).toContain('/title/text type');
+        expect(errorsOf(loose, option)).toEqual([]);
+        // `null` does not hide other errors.
+        expect(errorsOf(loose, JSON.parse('{"title": {"text": null, "show": "yes"}}')))
+            .toEqual(['/title/show type']);
     });
 
     it('uses the runtime sub type default of a type-less axis', function () {
