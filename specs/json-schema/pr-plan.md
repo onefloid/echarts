@@ -79,7 +79,7 @@ internal properties may move; if not, the schema post-processing can drop them i
 
 ### B0 — RFC
 
-Content: problem, scope (JSON subset), strict/loose, generator choice and its caveats, numbers from
+Draft: [rfc.md](./rfc.md). Content: problem, scope (JSON subset), strict/loose, generator choice and its caveats, numbers from
 findings, distribution proposal, open questions. Ask explicitly for decisions on Q-01 … Q-05.
 
 ### B1 — schema generation
