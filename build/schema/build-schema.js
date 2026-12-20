@@ -41,7 +41,10 @@ const ts = require(require.resolve('typescript', {
 }));
 const { AnyType, UnknownNodeError } = tsj;
 const { postProcess } = require('./postProcess');
-const { NonJsonTypeParser, KeyofTypeofParser } = require('./parsers');
+const {
+    NonJsonTypeParser, KeyofTypeofParser, ClassPickParser, ResolvedOmitParser,
+    MissingIndexedKeyParser, ArrayLikeParser
+} = require('./parsers');
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -211,6 +214,10 @@ function generate(args) {
     installUniqueDefinitionNames(collectCollidingNames(program), renames);
     const parser = tsj.createParser(program, completedConfig, function (chain) {
         installFallback(chain, diagnostics);
+        chain.addNodeParser(new ClassPickParser(program, chain));
+        chain.addNodeParser(new ResolvedOmitParser(program, chain));
+        chain.addNodeParser(new MissingIndexedKeyParser(program, chain));
+        chain.addNodeParser(new ArrayLikeParser(program, chain));
         chain.addNodeParser(new NonJsonTypeParser(program, nonJsonTypes));
         chain.addNodeParser(new KeyofTypeofParser(program));
     });
