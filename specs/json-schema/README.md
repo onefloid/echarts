@@ -15,6 +15,7 @@ These specs are written in English so they can be reused for an upstream RFC
 | [pr-plan.md](./pr-plan.md) | How to bring this upstream in small, reviewable PRs, and how the fork relates to them |
 | [open-questions.md](./open-questions.md) | Questions to settle with the maintainers before or during the upstream work |
 | [generator-issues.md](./generator-issues.md) | Three ts-json-schema-generator issues with minimal reproductions, causes and suggested fixes (handoff for an upstream report) |
+| [upstream-issues.md](./upstream-issues.md) | The same three issues as ready-to-file upstream bug reports (template fields, verified on 2.10.0, 3.0.0 and 3.1.0-next.0) |
 | [rfc.md](./rfc.md) | Draft of the request for comments to the maintainers (PR B0), self-contained summary of all of the above |
 
 ## Problem

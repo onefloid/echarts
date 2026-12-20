@@ -2,7 +2,9 @@
 
 Handoff for whoever reports these upstream (https://github.com/vega/ts-json-schema-generator) or contributes
 fixes. Every issue below was reproduced with **ts-json-schema-generator 2.10.0** (which bundles TypeScript
-6.0.3) and a minimal file, without any of the ECharts-specific parsers.
+6.0.3) and a minimal file, without any of the ECharts-specific parsers. All three still reproduce on **3.0.0**
+(latest release) and **3.1.0-next.0** (latest prerelease). Ready-to-file bug reports, following the upstream
+issue template: [upstream-issues.md](./upstream-issues.md).
 
 Common thread: in all three cases the generator produces a schema that **rejects values TypeScript accepts**,
 and it does so **silently**: no error, no warning, the property or the array form simply disappears.
@@ -123,12 +125,16 @@ well.
 
 ## Issue 3 — `ArrayLike<T>` becomes an object that rejects arrays
 
-**Actual** (`DataOption`):
+**Actual** (`DataOption`, 2.10.0):
 
 ```json
 "data": { "type": "object", "properties": { "length": { "type": "number" } }, "required": ["length"],
           "additionalProperties": { "type": "number" } }
 ```
+
+3.x emits the index signature as `"patternProperties": { "^-?[0-9]+(\\.[0-9]+)?$": { "type": "number" } }`
+plus `"additionalProperties": false` instead. The object form is more faithful there, but arrays are still
+rejected.
 
 **Expected:** a schema that accepts everything TypeScript accepts for `ArrayLike<number>` and that JSON can
 express:
@@ -153,9 +159,9 @@ handling.
 ] }
 ```
 
-Using `patternProperties` for the numeric index signature is also more faithful than today's
-`additionalProperties: T`. Today's form forces every other key to be a `T` as well, while TypeScript
-allows other keys on a non-literal value.
+On 2.x, `patternProperties` for the numeric index signature would also be more faithful than
+`additionalProperties: T`, which forces every other key to be a `T` as well. 3.x already does this, so on
+3.x only the array branch is missing.
 
 Optionally, offer a config flag that normalizes `ArrayLike<T>` to the array form only, for schemas that
 describe JSON data where array-like objects are not a real use case. Mapping to an array alone is **not**
