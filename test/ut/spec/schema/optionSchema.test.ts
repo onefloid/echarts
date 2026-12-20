@@ -163,6 +163,33 @@ describe('option JSON Schema (prototype)', function () {
         },
         'dataset in keyed column format': {
             dataset: { source: { product: ['Matcha', 'Milk Tea'], 2015: [43.3, 83.1] } }
+        },
+        'graphic as a single element, a list of elements or the component': {
+            baseOption: { graphic: { type: 'rect', left: 10, shape: { width: 10, height: 10 } } },
+            options: [
+                { graphic: [{ type: 'circle', shape: { r: 5 } }, { type: 'text', style: { text: 'x' } }] },
+                { graphic: { elements: [{ type: 'image', style: { image: 'logo.png' } }] } }
+            ]
+        },
+        'graphic group size in percent, tooltip as string, any info': {
+            graphic: [{
+                type: 'group', width: '50%', height: 100, info: 42,
+                children: [{ type: 'rect', tooltip: 'Rect', shape: { width: 10, height: 10 } }]
+            }]
+        },
+        'user payload in data items': {
+            series: [{
+                type: 'treemap',
+                data: [{ name: 'a', value: 1, path: 'a', children: [{ name: 'b', value: 2, size: 3 }] }]
+            }, {
+                type: 'graph',
+                categories: [{ name: 'c', keyword: { x: 1 } }],
+                data: [{ id: 0, name: 'n', extra: [1, 2] }]
+            }, {
+                type: 'line',
+                data: [{ value: 1, myId: 7 }],
+                markLine: { data: [[{ coord: [0, 0], note: 'a' }, { coord: [1, 1] }]] }
+            }]
         }
     };
 
@@ -210,6 +237,20 @@ describe('option JSON Schema (prototype)', function () {
     it('rejects legacy `normal` style hierarchy (handled by backward compat at runtime)', function () {
         const option = { series: [{ type: 'bar', itemStyle: { normal: { color: 'red' } } }] };
         expect(errorsOf(strict, option)).toContain('/series/0/itemStyle additionalProperties:normal');
+    });
+
+    it('reports errors of the matching graphic element only', function () {
+        // A single element (no `elements`) is an element, not the component option.
+        expect(errorsOf(strict, { graphic: { type: 'rect', shape: { width: 1 }, stlye: {} } }))
+            .toEqual(['/graphic additionalProperties:stlye']);
+        expect(errorsOf(strict, { graphic: { elements: [], elemnts: [] } }))
+            .toEqual(['/graphic additionalProperties:elemnts']);
+    });
+
+    it('keeps nested objects of data items closed (strict)', function () {
+        const option = { series: [{ type: 'bar', data: [{ value: 1, payload: true, itemStyle: { colr: 'red' } }] }] };
+        expect(errorsOf(strict, option)).toContain('/series/0/data/0/itemStyle additionalProperties:colr');
+        expect(errorsOf(strict, option)).not.toContain('/series/0/data/0 additionalProperties:payload');
     });
 
     it('accepts null as "not set" (loose only)', function () {
