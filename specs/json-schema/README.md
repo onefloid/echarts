@@ -10,7 +10,7 @@ These specs are written in English so they can be reused for an upstream RFC
 
 | Document | Content |
 | --- | --- |
-| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0015), with alternatives and reasons |
+| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0017), with alternatives and reasons |
 | [findings.md](./findings.md) | What the prototype measured: schema stats, corpus validation results, type gaps found |
 | [pr-plan.md](./pr-plan.md) | How to bring this upstream in small, reviewable PRs, and how the fork relates to them |
 | [open-questions.md](./open-questions.md) | Questions to settle with the maintainers before or during the upstream work |
@@ -86,18 +86,19 @@ Outputs in `tmp/schema/`:
 | --- | --- |
 | `build/schema/build-schema.js` | Runs `ts-json-schema-generator` on `EChartsOption` with ECharts specific parsers and a recording fallback |
 | `build/schema/parsers.js` | Custom node parsers: runtime-only types → `never`; `keyof typeof obj`, `Pick` of classes, cyclic `Omit`, indexed access of missing keys and `ArrayLike` via the type checker (ADR-0015) |
-| `build/schema/postProcess.js` | Header, stable names, discriminated unions, `X \| X[]`, closed root, strict/loose, `null` in loose (ADR-0014) |
+| `build/schema/postProcess.js` | Header, stable names, discriminated unions (by `type` and by shape for `graphic`), `X \| X[]`, closed root, strict/loose, `null` in loose, open data items in strict (ADR-0014, 0016, 0017) |
 | `build/schema/subTypeDefaults.js` | Which sub type ECharts uses when `type` is missing (mirrors `registerSubTypeDefaulter`) |
 | `build/schema/capture-test-options.js` | Builds the option corpus from `test/*.html` or, with `--examples`, from apache/echarts-examples with Playwright |
 | `build/schema/validate-corpus.js` | Validates a corpus, classifies legacy syntax, aggregates errors |
 | `build/schema/classify-errors.js` | Assigns each error group of a report a cause (rules from the manual review of the examples) |
 | `test/ut/spec/schema/optionSchema.test.ts` | Unit tests of the schema behavior |
+| `test/types/esm/{componentTypeLiterals,matrixCellChildren,optionRuntimeValues,graphicElementOptions}.ts` | dts tests of the type fixes (`npm run test:dts`, needs `npm run build:lib`) |
 | `src/component/{dataZoom,visualMap,legend,timeline}/*Model.ts` | Type fix: narrow `type` to literals (see findings F-03) |
-| `src/coord/matrix/MatrixModel.ts`, `src/coord/axisCommonTypes.ts`, `src/component/timeline/TimelineModel.ts`, `src/component/axisPointer/*`, `src/chart/graph/GraphSeries.ts`, `src/chart/lines/LinesSeries.ts` | Type fixes from the examples (F-07, F-13 … F-17) |
+| `src/coord/matrix/MatrixModel.ts`, `src/coord/axisCommonTypes.ts`, `src/component/timeline/TimelineModel.ts`, `src/component/axisPointer/*`, `src/chart/graph/GraphSeries.ts`, `src/chart/lines/LinesSeries.ts`, `src/component/graphic/GraphicModel.ts` | Type fixes from the examples (F-07, F-13 … F-17, F-23 … F-25) |
 
 ## Result in one paragraph
 
-Generating the schema works: ~1.6 s, 297 definitions, strict 1.7 MB minified / 244 KB gzipped, only
+Generating the schema works: ~1.6 s, 297 definitions, strict 1.6 MB minified / 230 KB gzipped, only
 two TypeScript constructs needed a fallback.
 
 Against the **official examples** (apache/echarts-examples, 373 examples with options) the **loose**
@@ -107,11 +108,12 @@ and several that were really generator problems silently dropping properties, e.
 series and most graphic element properties (ADR-0015). The 13 remaining failures are all explained: 8 real
 mistakes in the examples, 2 × `magicType: 'tiled'` (no effect at runtime), 2 × a number as axis name or
 title (works only by coercion) and 1 example using the bmap extension — no unexplained false positive. The
-**strict** schema accepts 84.3 % of the gallery examples and finds 33 examples with silently ignored
-mistakes (`lineStyle.lineWidth`, `decal.shape`, `roseType: 'angle'`, …); no type gap is left among its
-errors.
+**strict** schema accepts 85.3 % of the gallery examples (88.4 % ignoring legacy syntax) and finds 34
+examples with silently ignored mistakes (`lineStyle.lineWidth`, `decal.shape`, `roseType: 'angle'`, …).
+Its other failures are legacy syntax, `null`, bmap and the cases above; no type gap, no user payload in data
+items (ADR-0017) and no union noise (ADR-0016) is left among its errors.
 
 Against the 2,473 options of the regression tests (`test/*.html`, many deliberately old or odd) loose
-accepts 93.8 %, strict 53.6 % (74.0 % ignoring legacy syntax).
+accepts 93.7 %, strict 53.7 % (74.7 % ignoring legacy syntax).
 
-Details: [findings.md](./findings.md), §8 for the examples, §9 for the latest fixes.
+Details: [findings.md](./findings.md), §8 for the examples, §9 and §10 for the latest fixes.

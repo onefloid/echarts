@@ -29,7 +29,8 @@ Track A: types (no dependency on the schema, can start immediately)
       coordinate-array lines data)                                       [done in fork: F-13 … F-17]
       Numeric text (F-18) is left out: widening `name`/`text` to `string | number` spreads into
       internal code (axis builder, radar); the examples should use strings instead (D1).
-  (A8 dropped: the graphic gaps F-19 and the missing `select`/`blur` states F-20 are generator
+  A8  types(graphic): group size in percent, tooltip as string, any `info`   [done in fork: F-23 … F-25]
+      (the earlier graphic gaps F-19 and the missing `select`/`blur` states F-20 are generator
       problems, fixed in the schema tooling, see ADR-0015 and B1.)
 
 Track B: schema tooling (needs RFC agreement)
@@ -65,8 +66,10 @@ Track C: quality (after B1, in any order, each small)
 - Risk: user code that assigns a non-literal `string` to `type` stops compiling
   (`const t: string = 'slider'; option.dataZoom = { type: t }`). Mention in the PR; the same already holds
   for series types, so it is consistent.
-- Checks: `npm run checktype`, `npm run test:dts`, add a dts test (`test/types/`) that `{type: 'slider'}`
-  is accepted and `{type: 'foo'}` is rejected for `DataZoomComponentOption`.
+- Checks: `npm run checktype`, `npm run test:dts`, with the dts test `test/types/esm/componentTypeLiterals.ts`
+  from the fork (`{type: 'slider'}` accepted, `{type: 'foo'}` rejected via `@ts-expect-error`). The other
+  type PRs have their own dts test file (A2 `matrixCellChildren.ts`, A7 `optionRuntimeValues.ts`, A8
+  `graphicElementOptions.ts`); each was checked to fail without its type fix.
 - Size: ~30 lines. Fork commit: `fix(types): narrow type literals …`.
 
 ### A2–A6
@@ -82,7 +85,8 @@ findings, distribution proposal, open questions. Ask explicitly for decisions on
 ### B1 — schema generation
 
 - Content: generation, the six node parsers (ADR-0003, ADR-0015), post-processing incl. `null` in the
-  loose variant (ADR-0014).
+  loose variant (ADR-0014), the `graphic` shape discriminator (ADR-0016) and open data items in strict
+  (ADR-0017).
 - Files: `build/schema/{build-schema,parsers,postProcess,subTypeDefaults}.js`,
   `package.json` (`devDependencies`: `ts-json-schema-generator`, `ajv`; script `build:schema`),
   `test/ut/spec/schema/optionSchema.test.ts`, `test/ut/jest.config.cjs` (one `testMatch` line).
@@ -129,6 +133,11 @@ The fork keeps moving faster than upstream (ADR-0013):
 | `build(schema): allow null in the loose schema.` | part of B1 |
 | `test(schema): …` | part of B1 (the type-fix cases can go with A2/A7 as dts tests) |
 | `build(schema): classify EC4 text style and magicType 'tiled' …` | B2 tooling |
+| `test(types): check the type literals …` | dts test of A1 |
+| `test(types): check string children in matrix header cells.` | dts test of A2 |
+| `test(types): check runtime values of axis, …` | dts test of A7 |
+| `fix(types): accept percent size, string tooltip and any info in graphic elements.` + its `test(types)` | A8 |
+| `build(schema): discriminate graphic by elements and keep data items open in strict.` | part of B1 |
 
 Procedure per PR: create a branch from `upstream/master`, `git cherry-pick` the fork commit(s), remove
 prototype-only parts, run the repo checks, open the PR with the template. Findings that come up in review

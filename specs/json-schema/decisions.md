@@ -97,7 +97,8 @@ value → hides errors. Rejected.
 Status: accepted (prototype); which one is "the" published schema is open (Q-01)
 
 **Decision.**
-- **strict**: every object is closed (`additionalProperties: false`), the root is closed even though
+- **strict**: every object is closed (`additionalProperties: false`) except the top level of data items
+  (ADR-0017), the root is closed even though
   `ECUnitOption` has an index signature, unknown `type` values are errors. Detects typos. Only the
   built-in components and series are allowed.
 - **loose**: no `additionalProperties: false` anywhere, open root, unknown `type` values allowed.
@@ -332,4 +333,51 @@ the property sets of all definitions: the four parsers only add properties, none
 
 **Consequence.** The type changes stay limited to real gaps between types and runtime (ADR-0012). The
 parsers are candidates for upstream contributions to ts-json-schema-generator (Q-07).
+
+---
+
+## ADR-0016 — Unions without a `type` discriminator: decide by shape like the runtime
+
+Status: accepted (prototype)
+
+**Context.** `graphic` accepts the component option (`{ elements: [...] }`), a single element or a list
+of elements (`GraphicComponentLooseOption`). The union has several open `type` branches, so ADR-0005 can
+not discriminate it: every error was reported once per branch, and in the loose variant the open component
+branch accepted any element, which hid wrong element values (findings §10: F-23 … F-25).
+
+**Decision.** A post-processing rule per union (`SHAPE_DISCRIMINATED` in `postProcess.js`) mirrors the
+runtime decision: the graphic preprocessor treats an object with `elements` as the component option and
+anything else as an element. The schema becomes
+`{ if: { required: ['elements'] }, then: <component>, else: { $ref: GraphicComponentElementOption } }`;
+the element branch is discriminated by `type` already. The internal `mainType` of the element branches of
+the TS union is dropped (F-11).
+
+**Consequence.** One precise error, a smaller schema (61 KB → 1.6 KB for this union) and three real type
+gaps found. The rule names the union and the property explicitly and is skipped if the shape no longer
+matches, so a type change upstream can not silently produce a wrong schema.
+
+**Alternative considered.** Splitting the TS type into the component form and the element form. Cleaner,
+but a public type change for a schema concern; can be done later (C1).
+
+---
+
+## ADR-0017 — Strict keeps data items open
+
+Status: accepted (prototype); answers Q-08 with (b)
+
+**Context.** Users put their own fields into data items and read them back in formatters and event
+handlers (`{ name, value, path }` in treemap examples, `graph.categories[].keyword`). This is documented
+usage, but the types do not declare such fields, so strict rejected 6 examples for it.
+
+**Decision.** In the strict variant the top level of every data item definition is open: names ending in
+`DataItemOption`, `NodeItemOption`, `EdgeItemOption`, `CategoryItemOption`, and `OptionDataItemObject`;
+for pairs (`markLine.data[]: [start, end]`) their items. Nested objects (`itemStyle`, `label`, `emphasis`,
+…) stay closed.
+
+**Consequence.** A typo in a data item's own property (`{ valeu: 1 }`) is no longer reported by strict;
+typos in its styles still are. Data is user content; typo detection matters for the configuration. The
+loose variant is unchanged (open anyway).
+
+**Alternative considered.** A dedicated payload field (`extra`): breaking for existing data and not what
+users do today.
 

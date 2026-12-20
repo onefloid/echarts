@@ -9,14 +9,14 @@ All numbers can be reproduced with the commands in [README.md](./README.md).
 | --- | --- |
 | Generation time (strict, incl. post-processing) | ~1.6 s |
 | Definitions | 297 |
-| Size strict | 3.6 MB pretty, 1.7 MB minified, **244 KB gzipped** (gzip of the pretty file) |
-| Size loose (incl. `null`, ADR-0014) | 5.6 MB pretty, 2.0 MB minified, 359 KB gzipped |
+| Size strict | 3.5 MB pretty, 1.6 MB minified, **230 KB gzipped** (gzip of the pretty file) |
+| Size loose (incl. `null`, ADR-0014) | 5.4 MB pretty, 1.9 MB minified, 338 KB gzipped |
 | Property occurrences (before §9) | 18,607, of which 3,425 (18 %) have a `description` (from JSDoc), 38 `deprecated`, 100 `default` |
 | Discriminated unions (ADR-0005) | 13 (6 axes, series, dataZoom, visualMap, legend, pattern, graphic elements, timeline) |
 | `X \| X[]` rewritten (ADR-0005) | 704 |
 | Definitions renamed for collisions (ADR-0007) | 48 qualified, 6 anonymous instantiations renamed to content hashes |
 | Fallbacks (TS constructs the generator could not translate → `{}`) | **2**, both `keyof T & string` in `src/animation/customGraphicTransition.ts:56` |
-| Remaining accept-anything schemas (`{}`) | 141 (mostly `any` in visualMap visual channels, see F-06) |
+| Remaining accept-anything schemas (`{}`) | 136 (mostly `any` in visualMap visual channels, see F-06) |
 
 Iterations that led there (each one is a decision in [decisions.md](./decisions.md)):
 
@@ -28,6 +28,7 @@ Iterations that led there (each one is a decision in [decisions.md](./decisions.
 | + non-JSON types → `never`, `keyof typeof` parser | 2.6 MB, 2 fallbacks; `ImageLike` alone was 1.6 MB (DOM interfaces) |
 | + discriminators, `X \| X[]`, closed root | 3.1 MB pretty / 1.5 MB minified, precise errors |
 | + class `Pick`, cyclic `Omit`, missing indexed keys, `ArrayLike` (ADR-0015, §9) | 3.6 MB pretty / 1.7 MB minified; properties that were silently dropped are back |
+| + `graphic` discriminated by `elements` (ADR-0016, §10) | 3.5 MB pretty / 1.6 MB minified; the `graphic` union shrank from 61 KB to 1.6 KB |
 
 Runtime-only types removed (ADR-0003): `HTMLImageElement`, `HTMLCanvasElement`, `HTMLVideoElement`,
 `HTMLElement` (lib); classes `Element`, `Displayable`, `Path`, `ZRText`, `Transformable`, `MatrixDim`, …;
@@ -51,19 +52,19 @@ Corpus validated in 2–4 s (Ajv 8, schema compile ~2 s).
 
 | Schema | Corpus | Valid options | Valid ignoring legacy syntax | Test cases fully valid |
 | --- | --- | --- | --- | --- |
-| loose | as passed to `setOption` | **93.8 %** | 93.8 % | 497 / 593 |
-| loose | after preprocessors | 94.1 % | 94.1 % | 502 / 593 |
-| strict | as passed to `setOption` | 53.6 % | **74.0 %** | 224 / 593 (+140 legacy only) |
-| strict | after preprocessors | 56.5 % | 71.7 % | 252 / 593 (+85 legacy only) |
+| loose | as passed to `setOption` | **93.7 %** | 93.7 % | 496 / 593 |
+| loose | after preprocessors | 94.0 % | 94.0 % | 501 / 593 |
+| strict | as passed to `setOption` | 53.7 % | **74.7 %** | 226 / 593 (+150 legacy only) |
+| strict | after preprocessors | 56.8 % | 72.3 % | 258 / 593 (+88 legacy only) |
 
-Current state after §9. Before (first prototype): loose 87.5 % / 87.3 %, strict 48.2 % (68.0 %) /
+Current state after §10. Before (first prototype): loose 87.5 % / 87.3 %, strict 48.2 % (68.0 %) /
 51.1 % (65.9 %).
 
 Reading the table:
 
-- **Loose is usable now.** The remaining 6.2 % are genuine problems in the test options (§4) and
+- **Loose is usable now.** The remaining 6.3 % are genuine problems in the test options (§4) and
   `magicType: 'tiled'` (17 cases, F-08).
-- **Strict is held back by legacy syntax, not by the generator.** 504 options fail only because of legacy
+- **Strict is held back by legacy syntax, not by the generator.** 518 options fail only because of legacy
   property names (ADR-0010).
 - **Running ECharts' own preprocessors does not remove legacy syntax.** Only +2.9 points: much of the
   compatibility handling happens outside the preprocessors (e.g. `grid.x/y/x2/y2` in layout code), and
@@ -152,18 +153,18 @@ charts would otherwise dominate).
 | --- | --- | --- | --- | --- |
 | loose | as passed to `setOption` | **96.8 %** | 96.8 % | **360 / 373** |
 | loose | after preprocessors | 96.5 % | 96.5 % | 359 / 373 |
-| strict | as passed to `setOption` | 77.8 % | 84.2 % | 285 / 373 (+24 legacy only) |
-| strict | after preprocessors | 75.6 % | 80.5 % | 276 / 373 (+18 legacy only) |
+| strict | as passed to `setOption` | 78.5 % | 85.7 % | 288 / 373 (+27 legacy only) |
+| strict | after preprocessors | 76.8 % | 82.2 % | 281 / 373 (+20 legacy only) |
 
-Current state after §9. Before (first prototype): loose 91.6 % (339 / 373), strict 72.1 % (271 / 373).
+Current state after §10. Before (first prototype): loose 91.6 % (339 / 373), strict 72.1 % (271 / 373).
 
 By source (examples fully valid):
 
 | | gallery (293) | doc snippets (80) |
 | --- | --- | --- |
 | loose | **98.6 %** (was 93.5 %) | 88.8 % (was 81.3 %) |
-| strict | 84.3 % (was 80.2 %) | 47.5 % (was 45.0 %) |
-| strict, ignoring legacy | 87.0 % (was 81.9 %) | 67.5 % (was 65.0 %) |
+| strict | 85.3 % (was 80.2 %) | 47.5 % (was 45.0 %) |
+| strict, ignoring legacy | 88.4 % (was 81.9 %) | 70.0 % (was 65.0 %) |
 
 The doc snippets are older (ECharts 3/4 era syntax), the gallery is maintained against the current version.
 
@@ -182,20 +183,18 @@ Loose (13 failing examples; first prototype: 34, of which 15 type gaps and 11 `n
 | Number as text, works by coercion (F-18) | 2 | 2 |
 | Extension (bmap coordinate system, Q-06) | 1 | 1 |
 
-Strict (88 failing examples; first prototype: 102):
+Strict (85 failing examples; first prototype: 102):
 
 | Cause | Examples | only this cause |
 | --- | --- | --- |
-| Legacy syntax (ADR-0010, incl. ECharts 4 text style in graphic elements) | 40 | 24 |
-| **Mistake in the example** (true positive) | 33 | 22 |
-| `null` as value (strict follows the types, ADR-0014) | 13 | 7 |
-| User payload in data items (F-21) | 6 | 4 |
+| Legacy syntax (ADR-0010, incl. ECharts 4 text style and transform in graphic elements) | 42 | 27 |
+| **Mistake in the example** (true positive) | 34 | 23 |
+| `null` as value (strict follows the types, ADR-0014) | 14 | 9 |
 | Extension (bmap) | 5 | 5 |
-| Schema limitation: `graphic` as element or element list (F-22) | 4 | 2 |
 | `magicType: 'tiled'` (F-08) | 2 | 2 |
 | Number as text (F-18) | 2 | 1 |
 | Corpus artifact: image/canvas dropped from a pattern (ADR-0009 normalization) | 2 | 2 |
-| Type gap | 0 | 0 |
+| Type gap, user payload in data items (F-21), `graphic` union (F-22) | 0 | 0 |
 
 **What this means for the loose schema:** the projection of the first prototype (364 / 373) was exceeded
 because some "type gaps" turned out to be generator problems that also affected other examples (§9).
@@ -223,6 +222,7 @@ All of these are silently ignored or misinterpreted at runtime:
 | `xAxisIndex`, `yAxisIndex` on `grid` | doc `canvas-vs-svg` | no such grid option |
 | `calculable` on a piecewise visualMap | `heatmap-large-piecewise`, doc `map-visualMap-piecewise-text` | continuous-only option |
 | `layout` on a sankey series | `sankey-simple` | removed option |
+| `z` on a graphic group | `line-graphic` | `z` is applied to displayable elements only (`updateCommonAttrs`), not to groups; found after F-22 |
 
 These are candidates for a small fix PR in `apache/echarts-examples` (pr-plan, track D).
 
@@ -244,8 +244,8 @@ These are candidates for a small fix PR in `apache/echarts-examples` (pr-plan, t
 
 | Id | Finding | Proposal |
 | --- | --- | --- |
-| F-21 | Data items carry user payload that formatters read back (`treemap` `path`/`size`/`discretion`, `graph.categories[].keyword`/`base`). Strict rejects them. | Strict variant: keep data item objects open (`additionalProperties` allowed for `*DataItemOption`, node and category items), see Q-08 |
-| F-22 | `graphic` accepts a component option, an element or a list of elements (`GraphicComponentLooseOption`); the union has two open `type` branches and can not be discriminated, so errors are noisy | Type: separate the element form from the component form, or annotate; post-processing could treat "has `elements`" as the component branch |
+| F-21 | Data items carry user payload that formatters read back (`treemap` `path`/`size`/`discretion`, `graph.categories[].keyword`/`base`). Strict rejects them. | **done** (ADR-0017): strict keeps the top level of data items open, nested objects stay closed |
+| F-22 | `graphic` accepts a component option, an element or a list of elements (`GraphicComponentLooseOption`); the union has two open `type` branches and can not be discriminated, so errors are noisy | **done** (ADR-0016): post-processing decides by `elements` like the graphic preprocessor |
 
 ## 9. Null in loose, type fixes and generator fixes (before → after)
 
@@ -275,4 +275,35 @@ shows no removed property.
 
 Unit tests (`optionSchema.test.ts`): 25, among them one per fixed gap and one for `null` (accepted by loose,
 rejected by strict, other errors still reported next to a `null`).
+
+## 10. Graphic union, data item payload and graphic type fixes (before → after)
+
+Changes of this iteration:
+
+| Change | Where | Effect |
+| --- | --- | --- |
+| `graphic` discriminated by the presence of `elements` (F-22, ADR-0016) | `postProcess.js` | one precise error instead of one per union branch; 61 KB → 1.6 KB |
+| Data items open in strict (F-21, ADR-0017) | `postProcess.js` | 32 data item definitions (`*DataItemOption`, node, edge, category items, `markLine`/`markArea` pairs); nested objects stay closed |
+| F-23: graphic group `width`/`height` accept percentages | `GraphicModel.ts` | the comment said "cannot be a percentage", but `GraphicView#_relocate` parses percentages of the parent size |
+| F-24: graphic element `tooltip` accepts a string | `GraphicModel.ts` | `setTooltipConfig` uses a string as the formatter |
+| F-25: graphic element `info` accepts any value | `GraphicModel.ts` | passed as is to the event params (`info: 1234567` in `test/ec-event.html`) |
+| ECharts 4 transform (`position`, `scale`, `origin`) in graphic classified as legacy | `validate-corpus.js`, `classify-errors.js` | `LEGACY_TRANSFORM_PROPS` in `customGraphicTransition.ts` |
+| dts tests for A1, A2, A7, A8 | `test/types/esm/*.ts` | `npm run test:dts` green on TS 4.7 … 5.9; each file fails without its type fix |
+
+F-23 … F-25 were hidden behind F-22: as long as the component branch of the `graphic` union (open in loose)
+accepted any element, wrong element values were not reported. The precise union also found one more
+mistake in the examples (`z` on a group, §8.4) and a number as `style.text` in `test/bar-race.html`
+(F-18, now reported like in the other places).
+
+| | before | after |
+| --- | --- | --- |
+| Examples, strict, fully valid (+ legacy only) | 285 (+24) | 288 (+27) |
+| Examples, strict, failing because of payload or the `graphic` union | 10 | 0 |
+| Examples, loose, fully valid | 360 / 373 | 360 / 373 |
+| Test cases, strict, valid options (ignoring legacy) | 53.6 % (74.0 %) | 53.7 % (74.7 %) |
+| Test cases, loose, valid options | 93.8 % | 93.7 % (one number as text, see above) |
+| Schema size strict / loose, gzipped | 244 KB / 359 KB | 230 KB / 338 KB |
+
+Unit tests (`optionSchema.test.ts`): 30 (+5: graphic forms, graphic values, payload in data items, precise
+graphic errors, nested objects of data items stay closed).
 

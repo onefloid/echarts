@@ -65,3 +65,4 @@ Options: (a) keep data items closed (typos in data items are found), (b) open al
 strict (post-processing on `*DataItemOption`, node, category and level items), (c) a documented field like
 `extra` for payload (breaking for existing data).
 Recommendation: (b). Data is user content; typo detection matters for the configuration, not for the data.
+Prototype: (b) is implemented (ADR-0017), only the top level of data items is open.
