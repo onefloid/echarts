@@ -46,6 +46,7 @@ module.exports = {
         '**/spec/data/*.test.ts',
         '**/spec/model/*.test.ts',
         '**/spec/scale/*.test.ts',
+        '**/spec/schema/*.test.ts',
         '**/spec/util/*.test.ts'
     ],
     moduleNameMapper: pathsToModuleNameMapper(compilerOptions.paths, {
