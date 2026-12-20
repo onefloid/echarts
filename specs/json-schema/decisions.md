@@ -79,8 +79,11 @@ zrender `Element`s) and typed arrays. None of them exists in JSON.
   Exception: `Pick<SomeClass, 'a' | 'b'>` picks plain data fields (graphic elements pick `x`, `y`,
   `rotation`, `silent`, `z`, … from zrender `Element`/`Displayable`); `ClassPickParser` resolves the
   keys with the type checker and parses each picked property from its declaration (ADR-0015).
-- `ArrayLike<T>` (typed arrays in `series.data`, `dataset.source` columns) becomes an array of `T`:
-  in JSON an array is the only array-like value.
+- `ArrayLike<T>` (typed arrays in `series.data`, `dataset.source` columns) becomes an array of `T`. This
+  is deliberately stricter than TypeScript, which also accepts array-like objects
+  (`{ length: 2, 0: 1, 1: 2 }`). Those are valid JSON but not a real use case in an option, and the
+  plain array form gives clearer errors. A general generator should use `anyOf` instead
+  ([generator-issues.md](./generator-issues.md), issue 3).
 - `Date` stays `string` with `format: date-time` (an annotation; validators are configured not to
   assert formats because ECharts parses many date string formats).
 

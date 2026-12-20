@@ -130,20 +130,40 @@ well.
           "additionalProperties": { "type": "number" } }
 ```
 
-**Expected:** something that accepts `[1, 2, 3]`, for example `{ "type": "array", "items": { "type": "number" } }`.
-TypeScript accepts arrays (and typed arrays) for `ArrayLike<number>`. In JSON Schema an array is not
-`"type": "object"`, so every array is rejected.
+**Expected:** a schema that accepts everything TypeScript accepts for `ArrayLike<number>` and that JSON can
+express:
+- arrays such as `[1, 2, 3]` (TypeScript also accepts typed arrays, which become arrays in JSON);
+- array-like objects such as `{ "length": 2, "0": 1, "1": 2 }`, which are valid JSON and accepted by
+  `tsc`.
+
+The current output only covers the second form. In JSON Schema an array is not `"type": "object"`, so
+every array is rejected.
 
 **Cause.** `ArrayLike` is an interface in `lib.es5.d.ts` (`length` plus a numeric index signature). It is
 translated structurally like any other interface. `Array`, `ReadonlyArray` and others already get special
 handling.
 
-**Suggested fix:** treat `ArrayLike<T>` from the default lib as `ArrayType(T)`, like `Array<T>`. In JSON the
-only array-like value is an array. If structural output is wanted for other targets, put it behind an
-option.
+**Suggested fix:** do not replace the structural form, add the array form:
+
+```json
+{ "anyOf": [
+    { "type": "array", "items": { "type": "number" } },
+    { "type": "object", "properties": { "length": { "type": "number" } }, "required": ["length"],
+      "patternProperties": { "^(0|[1-9][0-9]*)$": { "type": "number" } } }
+] }
+```
+
+Using `patternProperties` for the numeric index signature is also more faithful than today's
+`additionalProperties: T`. Today's form forces every other key to be a `T` as well, while TypeScript
+allows other keys on a non-literal value.
+
+Optionally, offer a config flag that normalizes `ArrayLike<T>` to the array form only, for schemas that
+describe JSON data where array-like objects are not a real use case. Mapping to an array alone is **not**
+correct as a default: it would reject valid JSON values that TypeScript accepts.
 
 **ECharts impact.** `dataset.source` in keyed column format (`{ product: ['a', 'b'], 2015: [1, 2] }`) and
-flat numeric `series.data` were rejected. Workaround: `ArrayLikeParser`.
+flat numeric `series.data` were rejected. Workaround: `ArrayLikeParser`, which maps to the array form
+only. That is a deliberate, project-specific choice (ADR-0003), not the proposed upstream behavior.
 
 ## Not a generator issue (for the record)
 

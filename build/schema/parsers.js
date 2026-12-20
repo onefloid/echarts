@@ -353,7 +353,9 @@ class MissingIndexedKeyParser {
  *
  * The generator expands the lib interface into `{ length: number, [n]: T }`,
  * which rejects JSON arrays (`dataset.source` in keyed column format, flat
- * numeric `series.data`). In JSON an array is the only array-like value.
+ * numeric `series.data`). Deliberately stricter than TypeScript: array-like
+ * objects (`{ length: 2, 0: 1, 1: 2 }`) are valid JSON but not a real use
+ * case in an option. See ADR-0003.
  */
 class ArrayLikeParser {
     constructor(program, childNodeParser) {
