@@ -240,6 +240,89 @@ function applyDiscriminators(schema, opts) {
 }
 
 /**
+ * Strict variant: data items stay open (Q-08, findings F-21).
+ *
+ * Users put their own fields into data items and read them back in
+ * formatters or event handlers (`{ name, value, path }`, graph categories with
+ * `keyword`). Data is user content; typo detection matters for the
+ * configuration. Only the top level of a data item is opened: nested objects
+ * (`itemStyle`, `label`, ...) stay closed, so typos there are still found.
+ */
+const DATA_ITEM_DEFINITION = new RegExp(
+    '(DataItemOption|NodeItemOption|EdgeItemOption|CategoryItemOption)$|^OptionDataItemObject<'
+);
+
+function openDataItems(schema, opts) {
+    if (opts.loose) {
+        return [];
+    }
+    const opened = [];
+    function open(node) {
+        if (node && node.additionalProperties === false) {
+            delete node.additionalProperties;
+            return true;
+        }
+        return false;
+    }
+    Object.keys(schema.definitions).forEach(function (name) {
+        if (!DATA_ITEM_DEFINITION.test(name)) {
+            return;
+        }
+        const node = schema.definitions[name];
+        // Pairs like `markLine.data[]: [start, end]` open their items.
+        const targets = node.type === 'array' && node.items ? [].concat(node.items) : [node];
+        if (targets.map(open).some(Boolean)) {
+            opened.push(name);
+        }
+    });
+    return opened;
+}
+
+/**
+ * `graphic` accepts the component option (`{ elements: [...] }`), a single
+ * element or a list of elements (`GraphicComponentLooseOption`). The union
+ * has several open `type` branches and can not be discriminated by `type`.
+ *
+ * The graphic preprocessor (`src/component/graphic/install.ts`) decides by
+ * the presence of `elements`; mirror that: with `elements` it is the
+ * component option, otherwise an element (which is discriminated by `type`).
+ * The element branches of the TS union only add the internal `mainType`.
+ */
+const SHAPE_DISCRIMINATED = {
+    GraphicComponentLooseOption: {
+        property: 'elements',
+        otherwise: 'GraphicComponentElementOption'
+    }
+};
+
+function applyShapeDiscriminators(schema) {
+    const converted = [];
+    Object.keys(SHAPE_DISCRIMINATED).forEach(function (name) {
+        const rule = SHAPE_DISCRIMINATED[name];
+        const node = schema.definitions[name];
+        if (!node || !node.anyOf || !schema.definitions[rule.otherwise]) {
+            return;
+        }
+        const withProperty = node.anyOf.filter(
+            branch => branch.properties && branch.properties[rule.property]
+        );
+        if (withProperty.length !== 1) {
+            return;
+        }
+        const description = node.description;
+        Object.keys(node).forEach(key => delete node[key]);
+        Object.assign(node, {
+            type: 'object',
+            if: { required: [rule.property] },
+            then: withProperty[0],
+            else: { $ref: '#/definitions/' + rule.otherwise }
+        }, description ? { description } : {});
+        converted.push(name);
+    });
+    return converted;
+}
+
+/**
  * `ECUnitOption` has an index signature (`[key: string]: ...unknown`) so that
  * extensions can add components. It makes the root of the option accept any
  * key, i.e. typos like `{ xAxix: {} }` are never reported.
@@ -423,6 +506,8 @@ function postProcess(rawSchema, opts) {
     const closedRoot = closeRootOption(schema, opts);
     const renamed = renameUnstableDefinitions(schema);
     const discriminated = applyDiscriminators(schema, opts);
+    const shapeDiscriminated = applyShapeDiscriminators(schema);
+    const openedDataItems = openDataItems(schema, opts);
     const singleOrArray = applySingleOrArray(schema);
     const nullableValues = opts.loose ? allowNullValues(schema) : 0;
 
@@ -447,6 +532,8 @@ function postProcess(rawSchema, opts) {
         nullableValues,
         discriminatedUnions: Object.keys(discriminated.named).length + discriminated.anonymous,
         discriminatedNamed: discriminated.named,
+        shapeDiscriminated,
+        openedDataItems: openedDataItems.length,
         unusedSubTypeDefaults: discriminated.unusedDefaults,
         acceptAnythingSchemas: anyCount
     };
