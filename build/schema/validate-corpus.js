@@ -123,6 +123,11 @@ const EC4_STYLE_PROPS = [
 
 function isLegacyError(key) {
     const m = key.match(/ additionalProperties: (\S+)$/);
+    // ECharts 4 transform of graphic elements, see `LEGACY_TRANSFORM_PROPS`
+    // in `src/animation/customGraphicTransition.ts`.
+    if (m && ['position', 'scale', 'origin'].indexOf(m[1]) >= 0 && /^\/(baseOption\/)?graphic\b/.test(key)) {
+        return true;
+    }
     if (m && EC4_STYLE_PROPS.indexOf(m[1]) >= 0) {
         return /\/style additionalProperties/.test(key);
     }

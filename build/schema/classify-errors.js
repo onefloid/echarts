@@ -60,7 +60,9 @@ const RULES = [
     ['legacy', k => new RegExp(' additionalProperties: '
         + '(normal|emphasis|textStyle|x|y|x2|y2|hoverAnimation|downplay|barBorder\\w+)$').test(k)
         // ECharts 4 text style in graphic elements, see `src/util/styleCompat.ts`.
-        || /style additionalProperties: (textAlign|textVerticalAlign|textFill|textStroke)$/.test(k)],
+        || /style additionalProperties: (textAlign|textVerticalAlign|textFill|textStroke)$/.test(k)
+        // ECharts 4 transform of graphic elements (`LEGACY_TRANSFORM_PROPS`).
+        || /^\/(baseOption\/)?graphic\b.* additionalProperties: (position|scale|origin)$/.test(k)],
     // F-18: a number where a string is typed, works because zrender coerces text.
     ['number coerced to text', k => /xAxis\/name type|title\[\]\/text type/.test(k)],
     ['extension (bmap)', k => /additionalProperties: bmap$|coordinateSystem enum/.test(k)],
@@ -68,11 +70,6 @@ const RULES = [
         k => /^\/backgroundColor|^\/series\[pie\]\/itemStyle\/color (required|additionalProperties: repeat)/.test(k)],
     ['user payload in data items',
         k => /data\[\].* additionalProperties: (path|size|discretion)$|categories\[\] additionalProperties: (keyword|base)$/.test(k)],
-    ['schema limitation (graphic union)', k => new RegExp([
-        '^/graphic\\[\\w+\\]/style additionalProperties: (text|fontSize|fill)$',
-        '^/graphic(\\[\\w*\\])?(/children\\[\\w*\\])?/(type const|z not|invisible not|left type)',
-        '^/graphic\\[\\] '
-    ].join('|')).test(k)],
     ['type gap', k => new RegExp([
         'matrix/[xy]/data',
         'timeline/data\\[\\]/tooltip',
