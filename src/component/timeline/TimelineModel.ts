@@ -110,6 +110,11 @@ export interface TimelineOption extends ComponentOption,
 
     mainType?: 'timeline'
 
+    /**
+     * Only `'slider'` is supported now, which is also the default.
+     */
+    type?: 'slider'
+
     backgroundColor?: ZRColor
     borderColor?: ColorString
     borderWidth?: number
