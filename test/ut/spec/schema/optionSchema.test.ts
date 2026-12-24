@@ -33,13 +33,16 @@ import * as path from 'path';
 const ROOT = path.resolve(__dirname, '../../../..');
 const OUT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'echarts-schema-'));
 
+function schemaFile(loose: boolean): string {
+    return path.join(OUT_DIR, 'option' + (loose ? '.loose' : '') + '.schema.json');
+}
+
 function compile(loose: boolean): ValidateFunction {
     execFileSync(process.execPath, [
         path.join(ROOT, 'build/schema/build-schema.js'),
         '--out', OUT_DIR
     ].concat(loose ? ['--loose'] : []), { stdio: 'ignore' });
-    const file = path.join(OUT_DIR, 'option' + (loose ? '.loose' : '') + '.schema.json');
-    const schema = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const schema = JSON.parse(fs.readFileSync(schemaFile(loose), 'utf8'));
     const ajv = new Ajv({ allErrors: true, strict: false, validateSchema: false, validateFormats: false });
     return ajv.compile(schema);
 }
@@ -251,6 +254,27 @@ describe('option JSON Schema (prototype)', function () {
         const option = { series: [{ type: 'bar', data: [{ value: 1, payload: true, itemStyle: { colr: 'red' } }] }] };
         expect(errorsOf(strict, option)).toContain('/series/0/data/0/itemStyle additionalProperties:colr');
         expect(errorsOf(strict, option)).not.toContain('/series/0/data/0 additionalProperties:payload');
+    });
+
+    it('has only valid URI references that resolve as $ref', function () {
+        [false, true].forEach(function (isLoose) {
+            const refs = new Set<string>();
+            const schema = JSON.parse(fs.readFileSync(schemaFile(isLoose), 'utf8'), function (key, value) {
+                if (key === '$ref' && typeof value === 'string') {
+                    refs.add(value);
+                }
+                return value;
+            });
+            const names = Array.from(refs).map(function (ref) {
+                // `pchar`, `/` and `?` of RFC 3986, the characters allowed in a fragment.
+                expect(ref).toMatch(/^#\/definitions\/(?:[\w.~!$&'()*+,;=:@?-]|%[0-9A-F]{2})+$/);
+                return decodeURIComponent(ref.slice('#/definitions/'.length))
+                    .replace(/~1/g, '/').replace(/~0/g, '~');
+            });
+            expect(names.filter(name => !(name in schema.definitions))).toEqual([]);
+            // Generic types are the reason for the encoding.
+            expect(names.some(name => name.indexOf('<') >= 0)).toEqual(true);
+        });
     });
 
     it('accepts null as "not set" (loose only)', function () {
