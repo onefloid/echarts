@@ -24,6 +24,7 @@
  * 2. Stable, readable definition names (the generator uses source positions
  *    for anonymous types, which change with every edit).
  * 3. Discriminated unions on `type` as `if/then` (precise errors, see ADR-0005).
+ * 4. `$ref`s as valid URI references (ADR-0018).
  */
 
 const crypto = require('crypto');
@@ -484,6 +485,38 @@ function allowNullValues(schema) {
     return count;
 }
 
+/**
+ * `$ref` is a URI reference with a JSON pointer as fragment. Definition names
+ * of generic types (`CommonTooltipOption<CallbackDataParams>`) contain
+ * characters that are not allowed there. Ajv resolves them anyway, but strict
+ * validators (e.g. the Rust crate `jsonschema`) refuse the whole schema.
+ *
+ * Only the references are encoded, the keys in `definitions` stay readable.
+ * Must run last: the other steps look up definitions by the plain name (hence
+ * `encodeRefs: false` in build-schema.js). See ADR-0018.
+ */
+function encodeRefs(schema) {
+    let count = 0;
+    // Nodes can be shared (see applySingleOrArray). Do not encode them twice.
+    const seen = new WeakSet();
+    walk(schema, function (node) {
+        if (seen.has(node)) {
+            return;
+        }
+        seen.add(node);
+        if (typeof node.$ref !== 'string' || node.$ref.indexOf(REF_PREFIX) !== 0) {
+            return;
+        }
+        const name = node.$ref.slice(REF_PREFIX.length);
+        const encoded = encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'));
+        if (encoded !== name) {
+            node.$ref = REF_PREFIX + encoded;
+            count++;
+        }
+    });
+    return count;
+}
+
 function postProcess(rawSchema, opts) {
     const schema = Object.assign({
         $schema: 'http://json-schema.org/draft-07/schema#',
@@ -511,6 +544,8 @@ function postProcess(rawSchema, opts) {
     const singleOrArray = applySingleOrArray(schema);
     const nullableValues = opts.loose ? allowNullValues(schema) : 0;
 
+    const encodedRefs = encodeRefs(schema);
+
     let anyCount = 0;
     walk(schema, function (node) {
         // `{}` schemas accept anything: the remaining holes.
@@ -534,6 +569,7 @@ function postProcess(rawSchema, opts) {
         discriminatedNamed: discriminated.named,
         shapeDiscriminated,
         openedDataItems: openedDataItems.length,
+        encodedRefs,
         unusedSubTypeDefaults: discriminated.unusedDefaults,
         acceptAnythingSchemas: anyCount
     };
