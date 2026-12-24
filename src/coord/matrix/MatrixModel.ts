@@ -179,7 +179,7 @@ export interface MatrixDimensionCellOption extends MatrixBaseCellOption {
     // Only available on leaves, to avoid unnecessary complex.
     // If it is a percentage, such as '30%', based on the matrix width/height, rather than the canvas size.
     size?: PositionSizeOption;
-    children?: MatrixDimensionCellOption[];
+    children?: MatrixDimensionCellLooseOption[];
 }
 export type MatrixDimensionCellLooseOption = MatrixDimensionCellOption | MatrixDimensionCellOption['value'];
 

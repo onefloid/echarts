@@ -165,6 +165,12 @@ export interface LegendOption extends ComponentOption, LegendStyleOption,
 
     mainType?: 'legend'
 
+    /**
+     * `'plain'` is the default when `type` is not specified.
+     * `'scroll'` is listed because `ScrollableLegendOption` extends this interface.
+     */
+    type?: 'plain' | 'scroll'
+
     show?: boolean
 
     orient?: LayoutOrient

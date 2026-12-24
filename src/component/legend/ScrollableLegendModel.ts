@@ -29,6 +29,8 @@ import { inheritDefaultOption } from '../../util/component';
 import tokens from '../../visual/tokens';
 
 export interface ScrollableLegendOption extends LegendOption {
+    type?: 'scroll'
+
     scrollDataIndex?: number
     /**
      * Gap between each page button

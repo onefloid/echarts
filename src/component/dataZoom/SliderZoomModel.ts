@@ -39,6 +39,11 @@ export interface SliderDataZoomOption
     extends DataZoomOption, BoxLayoutOptionMixin,
     ComponentOnCalendarOptionMixin, ComponentOnMatrixOptionMixin {
 
+    /**
+     * `'slider'` is also the default when `type` is not specified.
+     */
+    type?: 'slider'
+
     show?: boolean
     /**
      * Slider dataZoom don't support textStyle

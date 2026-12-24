@@ -101,7 +101,11 @@ export interface TimelineDataItemOption extends SymbolOptionMixin {
         label?: TimelineLabelOption
     }
 
-    tooltip?: boolean
+    /**
+     * `false` disables the tooltip of this data item. An object overrides
+     * `timeline.tooltip` for this data item.
+     */
+    tooltip?: boolean | CommonTooltipOption<CallbackDataParams>
 }
 
 export interface TimelineOption extends ComponentOption,
@@ -109,6 +113,11 @@ export interface TimelineOption extends ComponentOption,
     BoxLayoutOptionMixin, SymbolOptionMixin {
 
     mainType?: 'timeline'
+
+    /**
+     * Only `'slider'` is supported now, which is also the default.
+     */
+    type?: 'slider'
 
     backgroundColor?: ZRColor
     borderColor?: ColorString
