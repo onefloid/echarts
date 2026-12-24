@@ -22,6 +22,8 @@ import { inheritDefaultOption } from '../../util/component';
 
 export interface InsideDataZoomOption extends DataZoomOption {
 
+    type?: 'inside'
+
     /**
      * Whether disable this inside zoom.
      */

@@ -136,7 +136,10 @@ export interface LinesSeriesOption
      */
     clip?: boolean
 
-    data?: LinesDataItemOption[]
+    /**
+     * A data item can also be the coords only, e.g. `[[x1, y1], [x2, y2]]`.
+     */
+    data?: (LinesDataItemOption | LinesCoords)[]
         // Stored as a flat array. In format
         // Points Count(2) | x | y | x | y | Points Count(3) | x |  y | x | y | x | y |
         | ArrayLike<number>
@@ -314,7 +317,8 @@ class LinesSeriesModel extends SeriesModel<LinesSeriesOption> {
         const lineData = new SeriesData(['value'], this);
         lineData.hasItemOption = false;
 
-        lineData.initData(option.data, [], function (dataItem, dimName, dataIndex, dimIndex) {
+        // Coords items (`LinesCoords`) are handled in the callback below.
+        lineData.initData(option.data as LinesDataItemOption[], [], function (dataItem, dimName, dataIndex, dimIndex) {
             // dataItem is simply coords
             if (dataItem instanceof Array) {
                 return NaN;

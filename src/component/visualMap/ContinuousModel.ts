@@ -36,6 +36,8 @@ type VisualState = VisualMapModel['stateList'][number];
 
 export interface ContinuousVisualMapOption extends VisualMapOption {
 
+    type?: 'continuous'
+
     align?: 'auto' | 'left' | 'right' | 'top' | 'bottom'
 
     /**

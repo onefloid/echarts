@@ -464,7 +464,8 @@ function parseBoundaryGapOption(
         let boundaryGap = (model as AxisBaseModel<NumericAxisBaseOptionCommon>).get('boundaryGap');
         if (typeof boundaryGap === 'boolean') {
             if (__DEV__) {
-                if (boundaryGap === true) {
+                // `true` is not allowed by the option type but may come from untyped options.
+                if ((boundaryGap as boolean) === true) {
                     console.warn('Boolean type for boundaryGap is only '
                         + 'allowed for ordinal axis. Please use string in '
                         + 'percentage instead, e.g., "20%". Currently, '

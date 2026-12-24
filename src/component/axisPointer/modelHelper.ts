@@ -21,7 +21,7 @@ import Model from '../../model/Model';
 import GlobalModel from '../../model/Global';
 import ExtensionAPI from '../../core/ExtensionAPI';
 import { each, curry, clone, defaults, isArray, indexOf } from 'zrender/src/core/util';
-import AxisPointerModel, { AxisPointerOption } from './AxisPointerModel';
+import AxisPointerModel, { AxisPointerLink, AxisPointerOption } from './AxisPointerModel';
 import Axis from '../../coord/Axis';
 import { TooltipOption } from '../tooltip/TooltipModel';
 import SeriesModel from '../../model/Series';
@@ -37,7 +37,7 @@ import ComponentModel from '../../model/Component';
 import { CoordinateSystemMaster } from '../../coord/CoordinateSystem';
 
 interface LinkGroup {
-    mapper: AxisPointerOption['link'][number]['mapper']
+    mapper: AxisPointerLink['mapper']
     /**
      * { [axisKey]: AxisInfo }
      */
@@ -117,7 +117,8 @@ function collectAxesInfo(result: CollectionResult, ecModel: GlobalModel, api: Ex
     const globalTooltipModel = ecModel.getComponent('tooltip');
     const globalAxisPointerModel = ecModel.getComponent('axisPointer') as AxisPointerModel;
     // links can only be set on global.
-    const linksOption = globalAxisPointerModel.get('link', true) || [];
+    // Normalized to an array in the preprocessor.
+    const linksOption = (globalAxisPointerModel.get('link', true) || []) as AxisPointerLink[];
     const linkGroups: LinkGroup[] = [];
 
     // Collect axes info.
@@ -329,7 +330,7 @@ function collectSeriesInfo(result: CollectionResult, ecModel: GlobalModel) {
  *     }
  * }
  */
-function getLinkGroupIndex(linksOption: AxisPointerOption['link'], axis: Axis): number {
+function getLinkGroupIndex(linksOption: AxisPointerLink[], axis: Axis): number {
     const axisModel = axis.model;
     const dim = axis.dim;
     for (let i = 0; i < linksOption.length; i++) {

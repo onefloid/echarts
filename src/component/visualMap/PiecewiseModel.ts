@@ -65,6 +65,8 @@ type InnerVisualPiece = VisualMappingOption['pieceList'][number];
  */
 
 export interface PiecewiseVisualMapOption extends VisualMapOption {
+    type?: 'piecewise'
+
     align?: 'auto' | 'left' | 'right'
 
     minOpen?: boolean

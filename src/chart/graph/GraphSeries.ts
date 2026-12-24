@@ -45,7 +45,9 @@ import {
     CallbackDataParams,
     DefaultEmphasisFocus,
     PreserveAspectMixin,
-    RoamHostModel
+    RoamHostModel,
+    OptionId,
+    OptionName
 } from '../../util/types';
 import SeriesModel from '../../model/Series';
 import Graph from '../../data/Graph';
@@ -85,8 +87,8 @@ interface GraphEdgeStatesMixin {
 export interface GraphNodeItemOption extends SymbolOptionMixin, GraphNodeStateOption,
     StatesOptionMixin<GraphNodeStateOption, GraphNodeStatesMixin> {
 
-    id?: string
-    name?: string
+    id?: OptionId
+    name?: OptionName
     value?: GraphDataValue
 
     /**
