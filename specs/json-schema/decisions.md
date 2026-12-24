@@ -388,3 +388,25 @@ loose variant is unchanged (open anyway).
 **Alternative considered.** A dedicated payload field (`extra`): breaking for existing data and not what
 users do today.
 
+---
+
+## ADR-0018 — `$ref`s are percent-encoded, definition names stay readable
+
+Status: accepted (prototype)
+
+**Context.** Names of generic types contain characters that are not allowed in a URI reference
+(`#/definitions/CommonTooltipOption<CallbackDataParams>`). Ajv resolves such a `$ref`, so neither the unit
+tests nor the corpus validation noticed. The Rust crate `jsonschema` (0.67) checks the schema against the
+draft-07 meta schema including `format: uri-reference` and refuses to compile it.
+
+**Decision.** The last post-processing step (`encodeRefs` in `postProcess.js`) turns every `$ref` into a JSON
+pointer in its URI fragment form: `~` and `/` escaped, then percent-encoded. The keys in `definitions` are
+unchanged, so ADR-0007 still holds.
+
+**Alternatives considered.**
+- `encodeRefs: true` of the generator: encodes before post-processing, where all steps look up definitions
+  by plain name, and does not cover the references post-processing creates.
+- Rename the definitions to URI-safe names (`CommonTooltipOption__CallbackDataParams`): no encoding needed,
+  but changes public names and needs a rule for collisions.
+
+**Consequence.** What the schema accepts is unchanged; only references to generic types look different.

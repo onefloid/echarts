@@ -10,7 +10,7 @@ These specs are written in English so they can be reused for an upstream RFC
 
 | Document | Content |
 | --- | --- |
-| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0017), with alternatives and reasons |
+| [decisions.md](./decisions.md) | Architecture decisions (ADR-0001 … ADR-0018), with alternatives and reasons |
 | [findings.md](./findings.md) | What the prototype measured: schema stats, corpus validation results, type gaps found |
 | [pr-plan.md](./pr-plan.md) | How to bring this upstream in small, reviewable PRs, and how the fork relates to them |
 | [open-questions.md](./open-questions.md) | Questions to settle with the maintainers before or during the upstream work |
@@ -89,7 +89,7 @@ Outputs in `tmp/schema/`:
 | --- | --- |
 | `build/schema/build-schema.js` | Runs `ts-json-schema-generator` on `EChartsOption` with ECharts specific parsers and a recording fallback |
 | `build/schema/parsers.js` | Custom node parsers: runtime-only types → `never`; `keyof typeof obj`, `Pick` of classes, cyclic `Omit`, indexed access of missing keys and `ArrayLike` via the type checker (ADR-0015) |
-| `build/schema/postProcess.js` | Header, stable names, discriminated unions (by `type` and by shape for `graphic`), `X \| X[]`, closed root, strict/loose, `null` in loose, open data items in strict (ADR-0014, 0016, 0017) |
+| `build/schema/postProcess.js` | Header, stable names, discriminated unions (by `type` and by shape for `graphic`), `X \| X[]`, closed root, strict/loose, `null` in loose, open data items in strict (ADR-0014, 0016, 0017), URI-safe `$ref`s (ADR-0018) |
 | `build/schema/subTypeDefaults.js` | Which sub type ECharts uses when `type` is missing (mirrors `registerSubTypeDefaulter`) |
 | `build/schema/capture-test-options.js` | Builds the option corpus from `test/*.html` or, with `--examples`, from apache/echarts-examples with Playwright |
 | `build/schema/validate-corpus.js` | Validates a corpus, classifies legacy syntax, aggregates errors |
